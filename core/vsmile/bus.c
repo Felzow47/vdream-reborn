@@ -4,7 +4,23 @@
 #include "bus.h"
 #include "accessory.h"
 
-static Bus_t this;
+Bus_t g_bus;
+#define this g_bus
+const uint16_t* g_busMap[4];
+
+void Bus_Remap(void)
+{
+	for (uint32_t i = 0; i < 4; i++)
+	{
+		uint32_t base = i << 20;
+
+		g_busMap[i] = this.romBuffer ? this.romBuffer + base + this.romBank * BUS_SIZE : NULL;
+		if (base == SYSROM_START && (this.romDecodeMode & 2) && this.sysRomBuffer)
+			g_busMap[i] = this.sysRomBuffer;
+		if (g_cartRam && base < CART_RAM_START + CART_RAM_SIZE && base + 0x100000 > CART_RAM_START)
+			g_busMap[i] = NULL;
+	}
+}
 
 bool Bus_Init()
 {
@@ -40,6 +56,7 @@ bool Bus_LoadState(SaveStateReader read)
 		return (false);
 	this.romBuffer	  = romBuffer;
 	this.sysRomBuffer = sysRomBuffer;
+	Bus_Remap();
 	return (true);
 }
 
@@ -51,6 +68,7 @@ void Bus_Reset()
 	Misc_Reset();
 	UART_Reset();
 	DMA_Reset();
+	Bus_Remap();
 }
 
 /* Reads at most `words` 16-bit words into a zero-filled buffer, so addresses
@@ -90,6 +108,7 @@ bool Bus_LoadRom(const char* filePath)
 	free(this.romBuffer);
 	this.romBuffer = image;
 	this.romSize   = size;
+	Bus_Remap();
 	return (true);
 }
 
@@ -103,6 +122,7 @@ bool Bus_LoadBios(const char* filePath)
 	free(this.sysRomBuffer);
 	this.sysRomBuffer = image;
 	this.sysRomSize	  = size;
+	Bus_Remap();
 	return (true);
 }
 
@@ -258,6 +278,7 @@ uint8_t Bus_GetRomBank()
 void Bus_SetRomBank(bool upper)
 {
 	this.romBank = upper && this.romSize > BUS_SIZE * sizeof(uint16_t);
+	Bus_Remap();
 }
 
 uint16_t Bus_GetRamDecode()
@@ -278,5 +299,6 @@ uint16_t Bus_GetRomDecode()
 void Bus_SetRomDecode(uint16_t data)
 {
 	this.romDecodeMode = data;
+	Bus_Remap();
 }
 // FODSOFT(TM). Neo Fodere de Frutos.

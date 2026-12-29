@@ -138,6 +138,7 @@ void VSmile_RunFrame()
 
 	s_breakSkip	  = s_breakResume;
 	s_breakResume = false;
+	Bus_Remap();
 	Accessory_Frame();
 	Video_BeginFrame();
 	while (true)

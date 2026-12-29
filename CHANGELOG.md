@@ -6,6 +6,8 @@
 
 - Le son des jeux V.Smile et V.Smile Baby ne claque plus à chaque début ou fin de voix, de bruitage ou de note.
 
+- Les jeux V.Smile et V.Smile Baby demandent environ 20 % de calcul en moins au processeur, pour la même image.
+
 **Problèmes connus :**
 
 - *Mes premiers clics* et les jeux du *Clavier Tip Tap* ont besoin d'un vrai BIOS V.Smile : sans lui, ils plantent ou se bloquent.

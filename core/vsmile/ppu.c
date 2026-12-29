@@ -7,12 +7,90 @@
 
 static PPU_t this;
 
+#define Bus_Load Bus_LoadFast
+
+/* What one line needs to be drawn. It is noted while the console runs, and drawn right away or later,
+ * possibly by another thread: PPU_DrawLine looks at nothing else but the tiles' own pixels. */
+#define LAYER_TILES 44
+
+typedef struct
+{
+	bool on;
+	TileAttr_t attr;
+	TileCtrl_t ctrl;
+	uint16_t xOffset, hOffset, segment;
+	uint8_t y;
+	uint32_t bitmap;
+	uint16_t tile[LAYER_TILES];
+	uint8_t tileAttr[LAYER_TILES];
+} PpuLayerJob;
+
+typedef struct
+{
+	const uint16_t* map[4];
+	PpuLayerJob layer[2];
+	uint16_t spriteSegment;
+	uint8_t colors, sprites; /* which of the frame's palettes and sprite lists; */
+	bool spritesOn;
+} PpuLineJob;
+
+typedef struct
+{
+	PpuLineJob line[240];
+	uint32_t colorSets, spriteSets;
+	uint32_t colors[240][0x100];
+	Sprite_t sprites[240][0x100];
+} PpuFrame;
+
+static PpuFrame s_direct; /* noted and drawn line by line */
+
+/* The palette as screen colours, 0 for a transparent entry (screen colours always have alpha set). */
+static uint32_t s_colors[0x100];
+static bool s_colorsChanged, s_spritesChanged;
+
+/* For the drawing side: which sprites touch each line, in drawing order. */
+static uint8_t s_lineSprites[240][0x100];
+static uint16_t s_lineCount[240];
+static const Sprite_t* s_sorted;
+static int s_camX, s_camY;
+
+static void PPU_SetColor(uint32_t i, uint16_t color)
+{
+	s_colorsChanged = true;
+	s_colors[i]		= color & 0x8000 ? 0 : RGB5A1_TO_RGBA8(color & 0x7fff);
+}
+
+static void PPU_Refresh(void)
+{
+	for (uint32_t i = 0; i < 0x100; i++)
+		PPU_SetColor(i, this.palette[i]);
+	s_spritesChanged = true;
+}
+
+static void PPU_SortSprites(const Sprite_t* sprites)
+{
+	memset(s_lineCount, 0, sizeof(s_lineCount));
+	for (int32_t i = 0; i < 256; i++)
+	{
+		int32_t height, top, bottom;
+
+		if (sprites[i].tileID == 0)
+			continue;
+		height = 8 << sprites[i].attr.height;
+		top	   = (int16_t)(120 - sprites[i].yPos - (height / 2) + 8 - s_camY);
+		bottom = top + height < 240 ? top + height : 240;
+		for (int32_t y = top > 0 ? top : 0; y < bottom; y++)
+			s_lineSprites[y][s_lineCount[y]++] = (uint8_t)i;
+	}
+}
+
 bool PPU_Init()
 {
 	memset(&this, 0, sizeof(PPU_t));
 	this.layerEnabled[0] = true;
 	this.layerEnabled[1] = true;
 	this.layerEnabled[2] = true;
+	PPU_Refresh();
 	return (true);
 }
 
@@ -38,6 +116,7 @@ bool PPU_LoadState(SaveStateReader read)
 	if (!read(&this, sizeof(PPU_t)))
 		return (false);
 	this.scanlineBuffer = scanlineBuffer;
+	PPU_Refresh();
 	return (true);
 }
 
@@ -45,19 +124,19 @@ void PPU_UpdateScreen()
 {
 }
 
+static void PPU_NoteLine(PpuFrame* frame, uint32_t line);
+static void PPU_DrawLine(const PpuFrame* frame, uint32_t line, uint32_t* out);
+
 bool PPU_RenderLine()
 {
 	if (this.currLine < 240)
 	{
-		if (Video_ShouldRender() && (this.scanlineBuffer = Video_GetLine(this.currLine)) != NULL)
+		uint32_t* out;
+
+		if (Video_ShouldRender() && (out = Video_GetLine(this.currLine)) != NULL)
 		{
-			this.isFirstLayer = true;
-			for (int32_t i = 0; i < 4; i++)
-			{
-				PPU_RenderLayerStrip(0, i, this.currLine);
-				PPU_RenderLayerStrip(1, i, this.currLine);
-				PPU_RenderSpriteStrips(i, this.currLine);
-			}
+			PPU_NoteLine(&s_direct, this.currLine);
+			PPU_DrawLine(&s_direct, this.currLine, out);
 		}
 	}
 	if (this.currLine == this.vCompare)
@@ -282,22 +361,92 @@ void PPU_Write(uint16_t addr, uint16_t data)
 	else if (addr < 0x2c00)
 	{
 		this.palette[addr - 0x2b00] = data;
+		PPU_SetColor(addr - 0x2b00, data);
 		return;
 	}
 	else if (addr < 0x3000)
 	{
 		this.sprData[addr - 0x2c00] = data;
+		s_spritesChanged			= true;
 		return;
 	}
 }
 
-void PPU_RenderTileStrip(int16_t xPos, int16_t tileWidth, uint16_t nc, uint16_t palOffset, uint32_t tileData,
-						 bool hFlip, bool vFlip)
+/* The pixels of the tiles themselves; the registers are no place to keep any. */
+static inline uint16_t PPU_Pixels(const PpuLineJob* job, uint32_t addr)
+{
+	const uint16_t* rom;
+
+	if (addr < RAM_SIZE)
+		return (g_bus.ram[addr]);
+	if (addr < 0x4000)
+		return (0);
+	rom = job->map[addr >> 20 & 3];
+	return (rom ? rom[addr & 0xfffff] : Bus_Load(addr));
+}
+
+static void PPU_DrawStrip(const PpuLineJob* job, const uint32_t* palette, uint32_t* out, uint32_t line, int32_t xPos,
+						  int32_t tileWidth, uint32_t nc, uint32_t palOffset, uint32_t tileData, bool hFlip, bool vFlip)
 {
 	uint32_t m	   = tileData;
 	uint32_t bits  = 0;
 	uint32_t nbits = 0;
 	int32_t start, end, step;
+	if (xPos >= 320 || xPos + tileWidth <= 0)
+		return;
+	if (!this.flipVisualEnabled && palOffset + (1u << nc) <= 0x100)
+	{
+		/* The usual case: 16 bits at a time, only the pixels on screen. */
+		const uint32_t* colors = palette + palOffset;
+		uint32_t mask		   = (1u << nc) - 1;
+		uint32_t* dst		   = out + (hFlip ? xPos + tileWidth - 1 : xPos);
+		int32_t left		   = tileWidth;
+		int32_t skip		   = hFlip ? xPos + tileWidth - 320 : -xPos;
+		int32_t cut			   = hFlip ? -xPos : xPos + tileWidth - 320;
+
+		step = hFlip ? -1 : 1;
+		if (cut > 0)
+			left -= cut;
+		if (skip > 0)
+		{
+			uint32_t bit = (uint32_t)skip * nc;
+
+			m += bit >> 4;
+			dst += step * skip;
+			left -= skip;
+			if (bit & 15)
+			{
+				uint16_t b = PPU_Pixels(job, m++ & 0x3fffff);
+				nbits	   = 16 - (bit & 15);
+				bits	   = (uint16_t)((b << 8) | (b >> 8));
+			}
+		}
+		while (left > 0)
+		{
+			int32_t n;
+
+			if (nbits < nc) /* six bits a pixel do not fall evenly into a word */
+			{
+				uint16_t b = PPU_Pixels(job, m++ & 0x3fffff);
+				bits	   = bits << 16 | (uint16_t)((b << 8) | (b >> 8));
+				nbits += 16;
+			}
+			n = (int32_t)(nbits / nc);
+			n = n < left ? n : left;
+			left -= n;
+			do
+			{
+				uint32_t color;
+
+				nbits -= nc;
+				color = colors[bits >> nbits & mask];
+				if (color)
+					*dst = color;
+				dst += step;
+			} while (--n);
+		}
+		return;
+	}
 	if (hFlip)
 	{
 		start = xPos + (tileWidth - 1);
@@ -315,17 +464,18 @@ void PPU_RenderTileStrip(int16_t xPos, int16_t tileWidth, uint16_t nc, uint16_t 
 		bits <<= nc;
 		if (nbits < nc)
 		{
-			uint16_t b = Bus_Load(m++ & 0x3fffff);
+			uint16_t b = PPU_Pixels(job, m++ & 0x3fffff);
 			b		   = (b << 8) | (b >> 8);
 			bits |= b << (nc - nbits);
 			nbits += 16;
 		}
 		nbits -= nc;
-		uint16_t color = this.palette[palOffset + (bits >> 16)];
+		uint32_t index = palOffset + (bits >> 16);
+		uint32_t color = index < 0x100 ? palette[index] : 0; /* past the palette there is nothing */
 		if (x >= 0 && x < 320)
 		{
-			if (!(color & 0x8000))
-				this.scanlineBuffer[x] = RGB5A1_TO_RGBA8(color & 0x7fff);
+			if (color)
+				out[x] = color;
 			if (this.flipVisualEnabled)
 			{
 				uint16_t color = 0x0000;
@@ -333,8 +483,8 @@ void PPU_RenderTileStrip(int16_t xPos, int16_t tileWidth, uint16_t nc, uint16_t 
 					color |= 0xf800;
 				if (vFlip)
 					color |= 0x001f;
-				if ((x & 1) == (this.currLine & 1) && (hFlip || vFlip))
-					this.scanlineBuffer[x] = RGB5A1_TO_RGBA8(color);
+				if ((x & 1) == (int32_t)(line & 1) && (hFlip || vFlip))
+					out[x] = RGB5A1_TO_RGBA8(color);
 			}
 		}
 		bits &= 0xffff;
@@ -343,189 +493,193 @@ void PPU_RenderTileStrip(int16_t xPos, int16_t tileWidth, uint16_t nc, uint16_t 
 
 /* Free camera: the whole picture is shifted by (x, y) screen pixels. The
  * scroll registers are not touched, so the game never notices. */
-static int s_camX, s_camY;
-
 void PPU_SetFreeCam(int x, int y)
 {
+	s_spritesChanged = true;
 	s_camX = x;
 	s_camY = y;
 }
 
-void PPU_RenderLayerStrip(int32_t layer, int32_t depth, int32_t line)
+static void PPU_NoteLayer(PpuLayerJob* job, int32_t layer, int32_t line)
 {
-	TileAttr_t attr;
-	TileCtrl_t ctrl;
-	uint16_t xOffset	= (uint16_t)(this.layers[layer].xPos + s_camX);
-	uint16_t yOffset	= (uint16_t)(this.layers[layer].yPos + s_camY);
-	ctrl				= this.layers[layer].ctrl;
-	attr				= this.layers[layer].attr;
-	int16_t y			= (line + yOffset) & 0xff;
-	uint16_t tileWidth	= 8 << (attr.width);
-	uint16_t tileHeight = 8 << (attr.height);
-	uint16_t nc			= (attr.bpp + 1) << 1;
-	uint16_t palOffset	= attr.palBank << 4;
-	palOffset >>= nc;
-	palOffset <<= nc;
-	if (this.isFirstLayer)
-	{
-		memset(this.scanlineBuffer, 0, 320 * sizeof(uint32_t));
-		this.isFirstLayer = false;
-	}
-	if (!this.layerEnabled[layer] || !ctrl.pageEnable || attr.depth != depth)
+	const Layer_t* L = &this.layers[layer];
+	uint16_t yOffset = (uint16_t)(L->yPos + s_camY);
+	uint32_t tileWidth, tilesW, count, t;
+	uint16_t tileRow, attributeRow;
+
+	job->on = this.layerEnabled[layer] && L->ctrl.pageEnable;
+	if (!job->on)
 		return;
-	if (ctrl.bitMap)
+	job->attr	 = L->attr;
+	job->ctrl	 = L->ctrl;
+	job->segment = this.segmentPtr[layer];
+	if (L->ctrl.bitMap)
 	{
-		PPU_RenderBitmapStrip(layer);
+		uint32_t row	 = (uint32_t)line + L->yPos;
+		uint16_t palette = Bus_Load(L->attribAddr + (row >> 1));
+
+		job->bitmap = (uint32_t)(line & 1 ? palette >> 8 : palette & 0xff) << 16 | Bus_Load(L->tilemapAddr + row);
 		return;
 	}
-	uint16_t hOffset	  = this.scroll[((line + yOffset) & 0xff)] * ctrl.rowScroll;
-	int32_t screenTilesW  = (320 / tileWidth) + 1;
-	int32_t numTilesW	  = 512 / tileWidth;
-	uint16_t tileRow	  = this.layers[layer].tilemapAddr;
-	uint16_t attributeRow = this.layers[layer].attribAddr;
-	uint16_t t			  = 0;
-	if (!ctrl.wallPaper)
+	job->y		 = (uint8_t)(line + yOffset);
+	job->xOffset = (uint16_t)(L->xPos + s_camX);
+	job->hOffset = L->ctrl.rowScroll ? this.scroll[job->y] : 0;
+	tileWidth	 = 8u << L->attr.width;
+	tilesW		 = 512 / tileWidth;
+	count		 = 320 / tileWidth + 3;
+	tileRow		 = L->tilemapAddr;
+	attributeRow = L->attribAddr;
+	t			 = 0;
+	if (!L->ctrl.wallPaper)
 	{
-		tileRow += (numTilesW * (y / tileHeight));
-		attributeRow += ((numTilesW / 2) * (y / tileHeight));
-		t = (xOffset / tileWidth) - 1;
-		t += (hOffset / tileWidth);
-		t &= (numTilesW - 1);
+		uint32_t row = job->y >> (3 + L->attr.height);
+
+		tileRow += tilesW * row;
+		attributeRow += tilesW / 2 * row;
+		t = (job->xOffset / tileWidth - 1 + job->hOffset / tileWidth) & (tilesW - 1);
 	}
-	for (int16_t x = -1; x < screenTilesW + 1; x++)
+	for (uint32_t i = 0; i < count; i++)
 	{
-		uint16_t tile			 = Bus_Load(tileRow + t);
-		int32_t tileHeightOffset = (y & (tileHeight - 1));
-		if (attr.vFlip && ctrl.regSet)
-			tileHeightOffset = tileHeight - tileHeightOffset - 1;
-		if (!ctrl.regSet)
-		{
-			uint16_t attrData = Bus_Load(attributeRow + (t >> 1));
-			if (t & 1)
-				attrData >>= 8;
-			else
-				attrData &= 0xff;
-			attr.raw &= ~0x000c;
-			attr.raw |= ((attrData >> 2) & 0x000c);
-			attr.raw &= ~0x0f00;
-			attr.raw |= ((attrData << 8) & 0x0f00);
-			ctrl.raw &= ~0x0100;
-			ctrl.raw |= ((attrData << 2) & 0x0100);
-			if (attr.vFlip)
-				tileHeightOffset = tileHeight - tileHeightOffset - 1;
-			palOffset = attr.palBank << 4;
-			palOffset >>= nc;
-			palOffset <<= nc;
-		}
-		int32_t tileSize = tileWidth * tileHeight * nc / 16 * tile;
-		if (tile)
-		{
-			uint32_t tileData = (this.segmentPtr[layer] << 6) + tileSize + (tileHeightOffset * (tileWidth * nc / 16));
-			PPU_RenderTileStrip((x * tileWidth) - (xOffset & (tileWidth - 1)) - (hOffset & (tileWidth - 1)), tileWidth,
-								nc, palOffset, tileData, attr.hFlip, attr.vFlip);
-		}
-		if (!ctrl.wallPaper)
-		{
-			t++;
-			t &= (numTilesW - 1);
-		}
+		job->tile[i] = Bus_Load(tileRow + t);
+		if (!L->ctrl.regSet)
+			job->tileAttr[i] = (uint8_t)(Bus_Load(attributeRow + (t >> 1)) >> (t & 1 ? 8 : 0));
+		if (!L->ctrl.wallPaper)
+			t = (t + 1) & (tilesW - 1);
 	}
 }
 
-void PPU_RenderSpriteStrips(int32_t depth, int32_t line)
+static void PPU_NoteLine(PpuFrame* frame, uint32_t line)
 {
-	if (!this.layerEnabled[2])
-		return;
-	if (!this.spriteEnable)
-		return;
-	for (int32_t i = 0; i < 256; i++)
+	PpuLineJob* job = &frame->line[line];
+
+	if (line == 0)
 	{
-		uint16_t tile = this.sprites[i].tileID;
-		if (tile == 0)
-			continue;
-		TileAttr_t attr = this.sprites[i].attr;
-		if (attr.depth != depth)
-			continue;
-		uint8_t spriteWidth	 = 8 << attr.width;
-		uint8_t spriteHeight = 8 << attr.height;
-		uint8_t nc			 = (attr.bpp + 1) << 1;
-		uint16_t palOffset	 = attr.palBank << 4;
-		uint16_t x			 = this.sprites[i].xPos;
-		uint16_t y			 = this.sprites[i].yPos;
-		int16_t xPos		 = 160 + x - (spriteWidth / 2) - s_camX;
-		int16_t yPos		 = 120 - y - (spriteHeight / 2) + 8 - s_camY;
-		if (line < yPos || line >= yPos + spriteHeight)
-			continue;
-		int32_t spriteSize		   = spriteWidth * spriteHeight * nc / 16 * tile;
-		int32_t spriteHeightOffset = ((line - yPos) % spriteHeight);
-		if (attr.vFlip)
-			spriteHeightOffset = spriteHeight - spriteHeightOffset - 1;
-		uint32_t tileData = (this.spriteSegment << 6) + spriteSize + (spriteHeightOffset * (spriteWidth * nc / 16));
-		PPU_RenderTileStrip(xPos, spriteWidth, nc, palOffset, tileData, attr.hFlip, attr.vFlip);
-		if (this.spriteOutlinesEnabled)
-		{
-			if (line < 240)
-			{
-				if (line == yPos || line == yPos + spriteHeight - 1)
-				{
-					for (int32_t i = xPos; i < xPos + spriteWidth; i++)
-					{
-						if (i >= 0 && i < 320)
-							this.scanlineBuffer[i] = RGB5A1_TO_RGBA8(0xf800);
-					}
-				}
-				else
-				{
-					if (xPos >= 0 && xPos < 320)
-						this.scanlineBuffer[xPos] = RGB5A1_TO_RGBA8(0xf800);
-					if (xPos + spriteWidth - 1 >= 0 && xPos + spriteWidth - 1 < 320)
-						this.scanlineBuffer[xPos + spriteWidth - 1] = RGB5A1_TO_RGBA8(0xf800);
-				}
-			}
-		}
+		frame->colorSets = frame->spriteSets = 0;
+		s_colorsChanged = s_spritesChanged = true;
 	}
+	if ((s_colorsChanged || !frame->colorSets) && frame->colorSets < 240)
+		memcpy(frame->colors[frame->colorSets++], s_colors, sizeof(s_colors));
+	if ((s_spritesChanged || !frame->spriteSets) && frame->spriteSets < 240)
+		memcpy(frame->sprites[frame->spriteSets++], this.sprites, sizeof(this.sprites));
+	s_colorsChanged = s_spritesChanged = false;
+	memcpy(job->map, g_busMap, sizeof(job->map));
+	job->colors		   = (uint8_t)(frame->colorSets - 1);
+	job->sprites	   = (uint8_t)(frame->spriteSets - 1);
+	job->spriteSegment = this.spriteSegment;
+	job->spritesOn	   = this.layerEnabled[2] && this.spriteEnable;
+	PPU_NoteLayer(&job->layer[0], 0, (int32_t)line);
+	PPU_NoteLayer(&job->layer[1], 1, (int32_t)line);
 }
 
-void PPU_RenderBitmapStrip(int32_t layer)
+static void PPU_DrawBitmap(const PpuLineJob* job, const PpuLayerJob* L, const uint32_t* palette, uint32_t* out)
 {
-	uint32_t line	 = this.currLine + this.layers[layer].yPos;
-	uint32_t tileMap = this.layers[layer].tilemapAddr;
-	uint32_t palMap	 = this.layers[layer].attribAddr;
-	uint32_t tile	 = Bus_Load(tileMap + line);
-	uint16_t palette = Bus_Load(palMap + (line >> 1));
-	if (this.currLine & 1)
-		palette >>= 8;
-	else
-		palette &= 0xff;
-	uint32_t start = (palette << 16) | tile;
-	if (this.layers[layer].ctrl.directColor)
+	uint32_t addr = L->bitmap;
+
+	if (L->ctrl.directColor)
 	{
-		uint16_t data;
 		for (int32_t i = 0; i < 320; i++)
 		{
-			data = Bus_Load(start + i);
+			uint16_t data = PPU_Pixels(job, addr++ & 0x3fffff);
+
 			if (!(data & 0x8000))
-				this.scanlineBuffer[i] = RGB5A1_TO_RGBA8(data & 0x7fff);
+				out[i] = RGB5A1_TO_RGBA8(data & 0x7fff);
+		}
+		return;
+	}
+	for (int32_t i = 0; i < 320; i += 2)
+	{
+		uint16_t data = PPU_Pixels(job, addr++ & 0x3fffff);
+		uint32_t left = palette[data & 0xff], right = palette[data >> 8];
+
+		if (left)
+			out[i] = left;
+		if (right)
+			out[i + 1] = right;
+	}
+}
+
+static void PPU_DrawLayer(const PpuLineJob* job, const PpuLayerJob* L, const uint32_t* palette, uint32_t* out,
+						  uint32_t line)
+{
+	TileAttr_t attr	  = L->attr;
+	int32_t width	  = 8 << attr.width;
+	int32_t height	  = 8 << attr.height;
+	uint32_t nc		  = (attr.bpp + 1u) << 1;
+	uint32_t rowWords = (uint32_t)width * nc / 16;
+	int32_t xPos	  = -width - (L->xOffset & (width - 1)) - (L->hOffset & (width - 1));
+
+	if (L->ctrl.bitMap)
+	{
+		PPU_DrawBitmap(job, L, palette, out);
+		return;
+	}
+	for (int32_t i = 0; i < 320 / width + 3; i++, xPos += width)
+	{
+		uint32_t row = L->y & (height - 1);
+
+		if (!L->ctrl.regSet)
+			attr.raw =
+				(uint16_t)((attr.raw & ~0x0f0c) | (L->tileAttr[i] >> 2 & 0x000c) | (L->tileAttr[i] << 8 & 0x0f00));
+		if (attr.vFlip)
+			row = height - row - 1;
+		if (L->tile[i])
+			PPU_DrawStrip(job, palette, out, line, xPos, width, nc, (uint32_t)attr.palBank << 4 >> nc << nc,
+						  ((uint32_t)L->segment << 6) + rowWords * height * L->tile[i] + row * rowWords, attr.hFlip,
+						  attr.vFlip);
+	}
+}
+
+static void PPU_DrawSprites(const PpuLineJob* job, const Sprite_t* sprites, const uint32_t* palette, uint32_t* out,
+							int32_t line, uint32_t depth)
+{
+	for (int32_t n = 0; n < s_lineCount[line]; n++)
+	{
+		const Sprite_t* sprite = &sprites[s_lineSprites[line][n]];
+		TileAttr_t attr		   = sprite->attr;
+		int32_t width, height, xPos, yPos;
+		uint32_t nc, row, rowWords;
+
+		if (attr.depth != depth)
+			continue;
+		width	 = 8 << attr.width;
+		height	 = 8 << attr.height;
+		nc		 = (attr.bpp + 1u) << 1;
+		rowWords = (uint32_t)width * nc / 16;
+		xPos	 = (int16_t)(160 + sprite->xPos - width / 2 - s_camX);
+		yPos	 = (int16_t)(120 - sprite->yPos - height / 2 + 8 - s_camY);
+		row		 = (uint32_t)(attr.vFlip ? height - (line - yPos) - 1 : line - yPos);
+		PPU_DrawStrip(job, palette, out, line, xPos, width, nc, (uint32_t)attr.palBank << 4,
+					  ((uint32_t)job->spriteSegment << 6) + rowWords * height * sprite->tileID + row * rowWords,
+					  attr.hFlip, attr.vFlip);
+		if (this.spriteOutlinesEnabled)
+		{
+			bool edge = line == yPos || line == yPos + height - 1;
+
+			for (int32_t x = xPos; x < xPos + width; x += edge ? 1 : width - 1)
+				if (x >= 0 && x < 320)
+					out[x] = RGB5A1_TO_RGBA8(0xf800);
 		}
 	}
-	else
+}
+
+static void PPU_DrawLine(const PpuFrame* frame, uint32_t line, uint32_t* out)
+{
+	const PpuLineJob* job	= &frame->line[line];
+	const uint32_t* palette = frame->colors[job->colors];
+	const Sprite_t* sprites = frame->sprites[job->sprites];
+
+	for (int32_t x = 0; x < 320; x++)
+		out[x] = 0xff000000u;
+	if (line == 0 || s_sorted != sprites)
+		PPU_SortSprites(sprites);
+	s_sorted = sprites;
+	for (uint32_t depth = 0; depth < 4; depth++)
 	{
-		uint8_t p;
-		uint16_t color;
-		uint16_t data;
-		for (int32_t i = 0; i < 160; i++)
-		{
-			data  = Bus_Load(start + i);
-			p	  = (data & 0x00ff);
-			color = this.palette[p];
-			if (!(color & 0x8000))
-				this.scanlineBuffer[(i << 1)] = RGB5A1_TO_RGBA8(color & 0x7fff);
-			data >>= 8;
-			p	  = (data & 0x00ff);
-			color = this.palette[p];
-			if (!(color & 0x8000))
-				this.scanlineBuffer[(i << 1) + 1] = RGB5A1_TO_RGBA8(color & 0x7fff);
-		}
+		for (int32_t i = 0; i < 2; i++)
+			if (job->layer[i].on && job->layer[i].attr.depth == depth)
+				PPU_DrawLayer(job, &job->layer[i], palette, out, line);
+		if (job->spritesOn)
+			PPU_DrawSprites(job, sprites, palette, out, (int32_t)line, depth);
 	}
 }
 
@@ -546,7 +700,8 @@ void PPU_DoDMA(uint16_t data)
 		uint16_t transfer				= Bus_Load(src + i);
 		this.sprData[(dst + i) & 0x3ff] = transfer;
 	}
-	this.dmaSize = 0;
+	s_spritesChanged = true;
+	this.dmaSize	 = 0;
 	PPU_SetIRQFlags(0x0004);
 }
 

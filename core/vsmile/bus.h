@@ -39,6 +39,12 @@ typedef struct Bus_t
 	uint8_t romBank; /* sits in the padding: older save states still load */
 } Bus_t;
 
+extern Bus_t g_bus;
+/* The cartridge / BIOS words behind each megaword of the address space, NULL where Bus_Load has to
+ * decide. Bus_Remap brings them up to date; every change of image or bank calls it. */
+extern const uint16_t* g_busMap[4];
+void Bus_Remap(void);
+
 bool Bus_Init();
 void Bus_Cleanup();
 void Bus_SaveState(SaveStateWriter write);
@@ -62,6 +68,15 @@ uint16_t Bus_GetRamDecode();
 void Bus_SetRamDecode(uint16_t data);
 uint16_t Bus_GetRomDecode();
 void Bus_SetRomDecode(uint16_t data);
+
+static inline uint16_t Bus_LoadFast(uint32_t addr)
+{
+	if (addr < RAM_SIZE)
+		return (g_bus.ram[addr]);
+	if (addr >= 0x4000 && addr < BUS_SIZE && g_busMap[addr >> 20])
+		return (g_busMap[addr >> 20][addr & 0xfffff]);
+	return (Bus_Load(addr));
+}
 
 #endif
 // FODSOFT(TM). Neo Fodere de Frutos.

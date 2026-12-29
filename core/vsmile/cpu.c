@@ -5,6 +5,8 @@
 
 static CPU_t this;
 
+#define Bus_Load Bus_LoadFast
+
 static Func_t CPU_OperationFunctions[4][16] = {
 	{CPU_OpADD, CPU_OpADC, CPU_OpSUB, CPU_OpSBC, CPU_OpCMP, CPU_OpBAD, CPU_OpNEG, CPU_OpBAD, CPU_OpXOR, CPU_OpLD,
 	 CPU_OpOR, CPU_OpAND, CPU_OpTST, CPU_OpSTR, CPU_OpBAD, CPU_OpSPC},
@@ -54,17 +56,213 @@ void CPU_Reset()
 
 bool print = false;
 
-int32_t CPU_Tick()
+/* The calls through the tables, for the instructions CPU_Tick does not do itself. */
+static int32_t CPU_TickOther(uint32_t type)
 {
-	this.cycles	 = 0;
-	this.ins.raw = CPU_FetchNext();
-	uint8_t type = ((this.ins.op1 == 2) << 1) | (this.ins.opA == 7 && this.ins.op1 < 2);
+	this.cycles = 0;
 	CPU_OperationFunctions[type][this.ins.op0]();
 	if (this.irqPending)
 		CPU_TestIRQ();
 	if (this.cycles < 1)
 		this.cycles = 1;
 	return (this.cycles);
+}
+
+#define SR_C 0x0040u
+#define SR_S 0x0080u
+#define SR_N 0x0100u
+#define SR_Z 0x0200u
+
+static inline bool CPU_Condition(uint32_t op0, uint32_t sr)
+{
+	switch (op0 >> 1)
+	{
+		case 0:
+			return (((sr & SR_C) != 0) == (op0 & 1));
+		case 1:
+			return (((sr & SR_S) != 0) == (op0 & 1));
+		case 2:
+			return (((sr & SR_Z) != 0) == (op0 & 1));
+		case 3:
+			return (((sr & SR_N) != 0) == (op0 & 1));
+		case 4:
+			return (((sr & (SR_Z | SR_C)) == SR_C) == (op0 & 1));
+		case 5:
+			return (((sr & (SR_Z | SR_S)) == 0) == (op0 & 1));
+		case 6:
+			return (((sr >> 8 ^ sr >> 7) & 1) == (op0 & 1));
+	}
+	return (true);
+}
+
+/* Jumps and arithmetic are nearly all of what runs: they are done here in one go, everything else
+ * through the tables. */
+int32_t CPU_Tick()
+{
+	uint32_t ins = CPU_FetchNext();
+	uint32_t op0 = ins >> 12, opA = ins >> 9 & 7, op1 = ins >> 6 & 7, opN = ins >> 3 & 7, opB = ins & 7;
+	uint32_t a, b, result, sr;
+	int32_t cycles;
+	bool pc = opA == 7, load = op0 != 13;
+
+	this.ins.raw = (uint16_t)ins;
+	if (op0 == 15 || op1 == 2)
+		return (CPU_TickOther(op1 == 2 ? 2 : pc && op1 < 2));
+	if (pc && op1 < 2)
+	{
+		cycles = 2;
+		if (CPU_Condition(op0, this.sr.raw))
+		{
+			cycles = 4;
+			CPU_IncCSPC(op1 ? -(int32_t)(ins & 0x3f) : (int32_t)(ins & 0x3f));
+		}
+		if (this.irqPending)
+			CPU_TestIRQ();
+		return (cycles);
+	}
+	if (op0 == 5 || op0 == 7 || op0 == 14)
+		return (CPU_TickOther(0));
+
+	a = this.r[opA];
+	b = this.opr2; /* a store does not load its operand */
+	switch (op1)
+	{
+		case 0:
+			this.aluAddr = (this.bp + (ins & 0x3f)) & 0xffff;
+			if (load)
+				b = Bus_Load(this.aluAddr);
+			cycles = 6;
+			break;
+		case 1:
+			b	   = ins & 0x3f;
+			cycles = 2;
+			break;
+		case 3:
+			if (opN & 4)
+			{
+				if (opN == 7)
+					CPU_IncDS(opB, 1);
+				this.aluAddr = CPU_GetDS(opB);
+				if (load)
+					b = Bus_Load(this.aluAddr);
+				if (opN == 5 || opN == 6)
+					CPU_IncDS(opB, opN == 5 ? -1 : 1);
+			}
+			else
+			{
+				if (opN == 3)
+					this.r[opB]++;
+				this.aluAddr = this.r[opB];
+				if (load)
+					b = Bus_Load(this.aluAddr);
+				if (opN == 1)
+					this.r[opB]--;
+				else if (opN == 2)
+					this.r[opB]++;
+			}
+			cycles = pc ? 7 : 6;
+			break;
+		case 4:
+			switch (opN)
+			{
+				case 0:
+					b	   = this.r[opB];
+					cycles = pc ? 5 : 3;
+					break;
+				case 1:
+					a	   = this.r[opB];
+					b	   = CPU_FetchNext();
+					cycles = pc ? 5 : 4;
+					break;
+				case 2:
+					this.aluAddr = CPU_FetchNext();
+					a			 = this.r[opB];
+					if (load)
+						b = Bus_Load(this.aluAddr);
+					cycles = pc ? 8 : 7;
+					break;
+				case 3:
+					this.aluAddr = CPU_FetchNext();
+					a			 = this.r[opB];
+					b			 = this.r[opA];
+					cycles		 = pc ? 8 : 7;
+					break;
+				default:
+					this.cycles = 0;
+					CPU_AddrExASR();
+					b	   = this.opr2;
+					cycles = this.cycles;
+			}
+			break;
+		case 5:
+			this.cycles = 0;
+			CPU_AddrShift();
+			b	   = this.opr2;
+			cycles = this.cycles;
+			break;
+		case 6:
+			this.cycles = 0;
+			CPU_AddrRotate();
+			b	   = this.opr2;
+			cycles = this.cycles;
+			break;
+		default:
+			this.aluAddr = ins & 0x3f;
+			b			 = Bus_Load(this.aluAddr);
+			cycles		 = pc ? 6 : 5;
+	}
+	this.opr2 = (uint16_t)b;
+
+	if (op0 == 13)
+	{
+		Bus_Store(this.aluAddr, (uint16_t)a);
+		if (this.irqPending)
+			CPU_TestIRQ();
+		return (cycles);
+	}
+	if (op0 <= 4)
+	{
+		if (op0 >= 2)
+			b = ~b & 0xffff;
+		result = a + b + (op0 & 1 ? this.sr.raw >> 6 & 1 : op0 != 0);
+		sr	   = (result >> 16 & 1) << 6 | ((result >> 16 ^ (a ^ b) >> 15) & 1) << 7;
+		if (!pc)
+			this.sr.raw = (uint16_t)((this.sr.raw & ~(SR_C | SR_S | SR_N | SR_Z)) | sr | (result >> 7 & SR_N) |
+									 (result & 0xffff ? 0 : SR_Z));
+	}
+	else
+	{
+		switch (op0)
+		{
+			case 6:
+				result = 0u - b;
+				break;
+			case 8:
+				result = a ^ b;
+				break;
+			case 9:
+				result = b;
+				break;
+			case 10:
+				result = a | b;
+				break;
+			default:
+				result = a & b;
+		}
+		if (!pc)
+			this.sr.raw =
+				(uint16_t)((this.sr.raw & ~(SR_N | SR_Z)) | (result >> 7 & SR_N) | (result & 0xffff ? 0 : SR_Z));
+	}
+	if (op0 != 4 && op0 != 12)
+	{
+		if (op1 == 4 && opN == 3)
+			Bus_Store(this.aluAddr, (uint16_t)result);
+		else
+			this.r[opA] = (uint16_t)result;
+	}
+	if (this.irqPending)
+		CPU_TestIRQ();
+	return (cycles);
 }
 
 void CPU_OpADD()
@@ -714,7 +912,8 @@ void CPU_SetDataSegment(uint32_t data)
 uint16_t CPU_FetchNext()
 {
 	uint16_t data = Bus_Load(CPU_GetCSPC());
-	CPU_IncCSPC(1);
+	if (++this.pc == 0)
+		this.sr.cs++;
 	return (data);
 }
 

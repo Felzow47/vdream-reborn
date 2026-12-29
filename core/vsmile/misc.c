@@ -4,6 +4,16 @@
 #include "misc.h"
 
 static Misc_t this;
+static uint32_t s_prngLate; /* steps the shift registers have not made yet */
+
+static void Misc_SyncPRNG(void)
+{
+	uint32_t late = s_prngLate % 32767;
+
+	s_prngLate = 0;
+	Misc_UpdatePRNG(0, (int32_t)late);
+	Misc_UpdatePRNG(1, (int32_t)late);
+}
 
 bool Misc_Init()
 {
@@ -23,6 +33,7 @@ void Misc_Cleanup()
 
 void Misc_SaveState(SaveStateWriter write)
 {
+	Misc_SyncPRNG();
 	write(&this, sizeof(Misc_t));
 	Alarm_SaveState(this.watchdogTimer, write);
 	for (int32_t pos = 0; pos < 4; pos++)
@@ -35,6 +46,7 @@ bool Misc_LoadState(SaveStateReader read)
 	Alarm_t* adcTimers[4];
 	for (int32_t i = 0; i < 4; i++)
 		adcTimers[i] = this.adcTimers[i];
+	s_prngLate = 0;
 	if (!read(&this, sizeof(Misc_t)))
 		return (false);
 	this.watchdogTimer = watchdogTimer;
@@ -61,6 +73,7 @@ void Misc_Reset()
 	this.wakeupSrc	= 0x0080;
 	this.wakeupTime = 0x00ff;
 	this.tvSystem	= 0x0001;
+	s_prngLate		= 0;
 	this.prng[0]	= 0x1418;
 	this.prng[1]	= 0x1658;
 	this.fiqSelect	= 0x0007;
@@ -79,8 +92,8 @@ void Misc_Reset()
 void Misc_Update(int32_t cycles)
 {
 	Alarm_Tick(this.watchdogTimer, cycles);
-	Misc_UpdatePRNG(0, cycles);
-	Misc_UpdatePRNG(1, cycles);
+	if (cycles > 0)
+		s_prngLate = (s_prngLate + (uint32_t)cycles) % 32767;
 	Alarm_Tick(this.adcTimers[0], cycles);
 	Alarm_Tick(this.adcTimers[1], cycles);
 	Alarm_Tick(this.adcTimers[2], cycles);
@@ -112,8 +125,10 @@ uint16_t Misc_Read(uint16_t addr)
 		case 0x3d2b:
 			return (this.tvSystem);
 		case 0x3d2c:
+			Misc_SyncPRNG();
 			return (this.prng[0]);
 		case 0x3d2d:
+			Misc_SyncPRNG();
 			return (this.prng[1]);
 		case 0x3d2e:
 			return (this.fiqSelect);
@@ -159,9 +174,11 @@ void Misc_Write(uint16_t addr, uint16_t data)
 			this.wakeupTime = data;
 			return;
 		case 0x3d2c:
+			Misc_SyncPRNG();
 			this.prng[0] = data & 0x7fff;
 			return;
 		case 0x3d2d:
+			Misc_SyncPRNG();
 			this.prng[1] = data & 0x7fff;
 			return;
 		case 0x3d2e:

@@ -134,6 +134,16 @@ void SPU_Tick(int32_t cycles)
 	if (cycles <= 0)
 		return;
 	Alarm_Tick(this.beatTimer, cycles);
+	if (cycles < 4096)
+	{
+		int32_t near = this.sampleTimer + cycles * OUTPUT_FREQUENCY;
+
+		if (near < SYSCLOCK)
+		{
+			this.sampleTimer = near;
+			return;
+		}
+	}
 	int64_t phase = (int64_t)this.sampleTimer + (int64_t)cycles * OUTPUT_FREQUENCY;
 	while (phase >= SYSCLOCK)
 	{
