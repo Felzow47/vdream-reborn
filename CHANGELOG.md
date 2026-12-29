@@ -1,6 +1,6 @@
 # Journal des changements
 
-## Prochaine version
+## 3.2.0
 
 **Corrections et nouveautés :**
 
