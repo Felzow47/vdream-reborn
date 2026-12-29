@@ -1,5 +1,19 @@
 # Journal des changements
 
+## Prochaine version
+
+**Corrections et nouveautés :**
+
+- Le son des jeux V.Smile et V.Smile Baby ne claque plus à chaque début ou fin de voix, de bruitage ou de note.
+
+**Problèmes connus :**
+
+- *Mes premiers clics* et les jeux du *Clavier Tip Tap* ont besoin d'un vrai BIOS V.Smile : sans lui, ils plantent ou se bloquent.
+
+- La version allemande du *Clavier Tip Tap* (*Schreibspass*) n'a pas pu être essayée.
+
+- Les jeux *V.Motion* se jouent au stick et aux boutons : les mouvements de la manette ne sont pas encore pris en charge.
+
 ## 3.2.0
 
 **Corrections et nouveautés :**

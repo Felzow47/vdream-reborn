@@ -640,8 +640,9 @@ void SPU_StopChannel(uint8_t ch)
 	channel->pcmShift		 = 0;
 	channel->adpcmLastSample = 0;
 	channel->adpcmStepIndex	 = 0;
-	channel->waveData		 = 0;
-	channel->prevWaveData	 = 0;
+	/* Unsigned samples: the middle is silence. 0 is the lowest one, a loud click whenever a voice starts or ends. */
+	channel->waveData	  = 0x8000;
+	channel->prevWaveData = 0x8000;
 	Alarm_Stop(channel->timer);
 	channel->isPlaying = false;
 }
