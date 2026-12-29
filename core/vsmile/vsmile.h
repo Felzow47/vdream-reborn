@@ -82,6 +82,9 @@ bool VSmile_IsRomLoaded(void);
 uint32_t VSmile_GetResetCount(void);
 void VSmile_ClearResetCount(void);
 
+/* Interpreter only: runs up to the next sound event at once and skips idle loops. Much lighter, but
+ * interrupts are served a little later than one instruction at a time. */
+void VSmile_SetSlices(bool enable);
 /* Stops the machine after an unrecoverable emulated-program error (bad
  * opcode, ...) instead of taking the whole process down. Reset clears it. */
 void VSmile_Fault(const char* reason);

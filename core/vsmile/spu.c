@@ -153,6 +153,16 @@ void SPU_Tick(int32_t cycles)
 	this.sampleTimer = (int32_t)phase;
 }
 
+int32_t SPU_CyclesToEvent(void)
+{
+	int32_t cycles = (SYSCLOCK - this.sampleTimer + OUTPUT_FREQUENCY - 1) / OUTPUT_FREQUENCY;
+	int32_t beat   = this.beatTimer->ticksLeft;
+
+	if (beat > 0 && beat < cycles)
+		cycles = beat;
+	return (cycles > 0 ? cycles : 1);
+}
+
 /* A hard clamp turns every overload of the mixer into a click; the real DAC
  * path saturates gently. Linear up to 0.8, then rounds off towards 1.0. */
 static float SPU_SoftClip(float x)

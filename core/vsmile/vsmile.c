@@ -17,6 +17,7 @@ static VSmile_t this;
 
 static bool s_hleBios = true;
 static bool s_jit;
+static bool s_slices;
 static bool (*s_breakHook)(uint32_t pc);
 static bool s_breakHit;
 static bool s_breakSkip;   /* first instruction after a stop is not checked */
@@ -123,11 +124,24 @@ static void RunLine(void)
 			int32_t budget = (int32_t)this.cyclesLeft + 1;
 			cycles		   = UnspJit_Run(budget < JIT_SLICE ? budget : JIT_SLICE);
 		}
+		else if (s_slices)
+		{
+			/* The sound unit has nothing to do before its next sample or beat. */
+			int32_t budget = (int32_t)this.cyclesLeft + 1;
+			int32_t sound  = SPU_CyclesToEvent();
+			cycles		   = CPU_RunSlice(budget < sound ? budget : sound);
+		}
 		else
 			cycles = CPU_Tick();
 		SPU_Tick(cycles);
 		this.cyclesLeft -= cycles;
 	}
+	CPU_LineEnd();
+}
+
+void VSmile_SetSlices(bool enable)
+{
+	s_slices = enable;
 }
 
 void VSmile_RunFrame()
@@ -152,6 +166,7 @@ void VSmile_RunFrame()
 		if (PPU_RenderLine())
 			break;
 	}
+	CPU_LeaveIdle();
 	Video_EndFrame();
 	this.step = false;
 }

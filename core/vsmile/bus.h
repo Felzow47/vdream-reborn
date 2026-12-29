@@ -43,6 +43,9 @@ extern Bus_t g_bus;
 /* The cartridge / BIOS words behind each megaword of the address space, NULL where Bus_Load has to
  * decide. Bus_Remap brings them up to date; every change of image or bank calls it. */
 extern const uint16_t* g_busMap[4];
+/* For the idle loops (CPU_RunSlice): something was written outside RAM, or read that can change at any
+ * moment; and something was read that only changes from one video line to the next. */
+extern bool g_busTouched, g_busLineRead;
 void Bus_Remap(void);
 
 bool Bus_Init();

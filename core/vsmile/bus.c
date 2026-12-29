@@ -7,6 +7,7 @@
 Bus_t g_bus;
 #define this g_bus
 const uint16_t* g_busMap[4];
+bool g_busTouched, g_busLineRead;
 
 void Bus_Remap(void)
 {
@@ -151,13 +152,22 @@ uint16_t Bus_Load(uint32_t addr)
 	if (addr < RAM_START + RAM_SIZE)
 		return (this.ram[addr - RAM_START]);
 	else if (addr < PPU_START + PPU_SIZE)
+	{
+		g_busLineRead = true;
 		return (PPU_Read(addr));
+	}
 	else if (addr < SPU_START + SPU_SIZE)
+	{
+		g_busTouched = true;
 		return (SPU_Read(addr));
+	}
 	else if (addr < 0x3d00)
 		return (0x0000);
 	else if (addr < IO_START + IO_SIZE + DMA_SIZE)
 	{
+		g_busLineRead = true;
+		if (addr >= UART_START && addr < UART_START + UART_SIZE)
+			g_busTouched = true; /* reading takes the byte */
 		if (addr >= GPIO_START && addr < GPIO_START + GPIO_SIZE)
 			return (GPIO_Read(addr));
 		else if (addr >= TIMERS_START && addr < TIMERS_START + TIMERS_SIZE)

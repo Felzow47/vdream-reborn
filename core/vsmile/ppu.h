@@ -114,6 +114,13 @@ void PPU_Write(uint16_t addr, uint16_t data);
 bool PPU_RenderLine();
 void PPU_SetFreeCam(int x, int y);
 uint32_t* PPU_GetPixelBuffer();
+/* Drawing a frame apart from the emulation: give PPU_CaptureFrame a frame before the console runs one, and
+ * PPU_DrawFrame may turn it into 320x240 pixels on another thread afterwards. While something is being
+ * captured nothing goes to Video. NULL goes back to drawing at once. */
+typedef struct PpuFrame PpuFrame;
+PpuFrame* PPU_NewFrame(void);
+void PPU_CaptureFrame(PpuFrame* frame);
+void PPU_DrawFrame(const PpuFrame* frame, uint32_t* out);
 uint16_t PPU_GetCurrLine();
 void PPU_IncrementCurrLine();
 void PPU_DoDMA(uint16_t data);

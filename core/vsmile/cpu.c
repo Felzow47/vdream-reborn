@@ -7,6 +7,49 @@ static CPU_t this;
 
 #define Bus_Load Bus_LoadFast
 
+#define IDLE_MAX 1024
+#define IDLE_WRITES 96
+
+static struct
+{
+	uint16_t r[8]; /* the registers when the loop started */
+	uint8_t sb;
+	bool recording, active;
+	uint32_t length; /* instructions in the loop */
+	uint32_t pos;	 /* how many of them the current turn has done */
+	uint32_t writes; /* RAM words changed since the start, with what they held before */
+	uint8_t cycles[IDLE_MAX];
+	struct
+	{
+		uint16_t addr, old;
+	} write[IDLE_WRITES];
+} s_idle;
+
+static bool s_jumped; /* the last instruction jumped back, or jumped by loading PC */
+
+static inline void CPU_Store(uint32_t addr, uint16_t data)
+{
+	if (addr >= RAM_SIZE)
+	{
+		g_busTouched = true;
+		Bus_Store(addr, data);
+		return;
+	}
+	if (s_idle.recording && g_bus.ram[addr] != data)
+	{
+		if (s_idle.writes == IDLE_WRITES)
+			s_idle.recording = false;
+		else
+		{
+			s_idle.write[s_idle.writes].addr  = (uint16_t)addr;
+			s_idle.write[s_idle.writes++].old = g_bus.ram[addr];
+		}
+	}
+	g_bus.ram[addr] = data;
+}
+
+#define Bus_Store CPU_Store
+
 static Func_t CPU_OperationFunctions[4][16] = {
 	{CPU_OpADD, CPU_OpADC, CPU_OpSUB, CPU_OpSBC, CPU_OpCMP, CPU_OpBAD, CPU_OpNEG, CPU_OpBAD, CPU_OpXOR, CPU_OpLD,
 	 CPU_OpOR, CPU_OpAND, CPU_OpTST, CPU_OpSTR, CPU_OpBAD, CPU_OpSPC},
@@ -44,11 +87,13 @@ void CPU_SaveState(SaveStateWriter write)
 
 bool CPU_LoadState(SaveStateReader read)
 {
+	s_idle.active = s_idle.recording = false;
 	return (read(&this, sizeof(CPU_t)));
 }
 
 void CPU_Reset()
 {
+	s_idle.active = s_idle.recording = false;
 	memset(&this, 0, sizeof(CPU_t));
 	this.fiqSource = FIQSRC_NONE;
 	this.pc		   = Bus_Load(0xfff7);
@@ -115,6 +160,7 @@ int32_t CPU_Tick()
 		{
 			cycles = 4;
 			CPU_IncCSPC(op1 ? -(int32_t)(ins & 0x3f) : (int32_t)(ins & 0x3f));
+			s_jumped = op1;
 		}
 		if (this.irqPending)
 			CPU_TestIRQ();
@@ -258,11 +304,124 @@ int32_t CPU_Tick()
 		if (op1 == 4 && opN == 3)
 			Bus_Store(this.aluAddr, (uint16_t)result);
 		else
+		{
 			this.r[opA] = (uint16_t)result;
+			if (pc)
+				s_jumped = true;
+		}
 	}
 	if (this.irqPending)
 		CPU_TestIRQ();
 	return (cycles);
+}
+
+/* ---- idle loops ----
+ * Games spend much of their time going round a loop until an interrupt comes, be it four
+ * instructions or a main program that finds nothing to do. When registers and RAM are back to what
+ * they were at an earlier point, and nothing in between touched the hardware, the same instructions
+ * will follow again until something outside the CPU happens. Those turns are then counted off with
+ * the recorded cycles instead of being run, and the part of the last turn that was under way is run
+ * for real at the end: same cycles, same result. */
+static inline bool CPU_IrqQuiet(void)
+{
+	return (!this.irqPending || !this.irqEnabled || this.irqActive);
+}
+
+void CPU_LeaveIdle(void)
+{
+	bool irqPending = this.irqPending;
+
+	s_idle.recording = false;
+	if (!s_idle.active)
+		return;
+	s_idle.active	= false;
+	this.irqPending = false;
+	for (uint32_t i = 0; i < s_idle.pos; i++)
+		CPU_Tick();
+	this.irqPending = irqPending;
+	s_jumped		= false;
+}
+
+void CPU_LineEnd(void)
+{
+	/* Video lines and timers move on now: a loop that looked at them is over. */
+	if (g_busLineRead)
+		CPU_LeaveIdle();
+}
+
+static bool CPU_SameRam(void)
+{
+	for (uint32_t i = 0; i < s_idle.writes; i++)
+	{
+		uint32_t first = 0;
+
+		while (s_idle.write[first].addr != s_idle.write[i].addr)
+			first++;
+		if (first == i && g_bus.ram[s_idle.write[i].addr] != s_idle.write[i].old)
+			return (false);
+	}
+	return (true);
+}
+
+static void CPU_WatchLoop(void)
+{
+	if (s_idle.recording)
+	{
+		if (s_idle.r[7] != this.pc || s_idle.sb != this.sb || memcmp(s_idle.r, this.r, sizeof(this.r)) ||
+			!CPU_SameRam())
+			return;
+		s_idle.recording = false;
+		s_idle.active	 = CPU_IrqQuiet();
+		s_idle.pos		 = 0;
+		return;
+	}
+	memcpy(s_idle.r, this.r, sizeof(this.r));
+	s_idle.sb		 = this.sb;
+	s_idle.length	 = 0;
+	s_idle.writes	 = 0;
+	s_idle.recording = true;
+	g_busTouched	 = false;
+	g_busLineRead	 = false;
+}
+
+int32_t CPU_RunSlice(int32_t budget)
+{
+	int32_t total = 0;
+
+	if (s_idle.active && !CPU_IrqQuiet())
+		CPU_LeaveIdle();
+	while (total < budget && !VSmile_IsHalted())
+	{
+		int32_t cycles;
+
+		if (s_idle.active)
+		{
+			uint32_t pos = s_idle.pos;
+
+			while (total < budget)
+			{
+				total += s_idle.cycles[pos];
+				pos = pos + 1 < s_idle.length ? pos + 1 : 0;
+			}
+			s_idle.pos = pos;
+			break;
+		}
+		cycles = CPU_Tick();
+		total += cycles;
+		if (s_idle.recording)
+		{
+			if (g_busTouched || s_idle.length == IDLE_MAX)
+				s_idle.recording = false;
+			else
+				s_idle.cycles[s_idle.length++] = (uint8_t)cycles;
+		}
+		if (s_jumped)
+		{
+			s_jumped = false;
+			CPU_WatchLoop();
+		}
+	}
+	return (total);
 }
 
 void CPU_OpADD()
@@ -410,6 +569,8 @@ void CPU_OpLD()
 		Bus_Store(this.aluAddr, this.result & 0xffff);
 		return;
 	}
+	if (this.ins.opA == 7)
+		s_jumped = true;
 	this.r[this.ins.opA] = this.result & 0xffff;
 }
 
@@ -516,6 +677,7 @@ void CPU_OpJMPF()
 
 void CPU_OpMISC()
 {
+	g_busTouched = true;
 	switch (this.ins.imm)
 	{
 		case 0x00:
@@ -662,6 +824,7 @@ void CPU_OpPOP()
 {
 	if (this.ins.raw == 0x9a98)
 	{
+		g_busTouched = true;
 		this.sr.raw = CPU_Pop(0);
 		this.pc		= CPU_Pop(0);
 		if (this.fiqActive)
@@ -921,7 +1084,10 @@ void CPU_Branch()
 {
 	this.cycles += 2;
 	if (this.ins.op1)
+	{
 		CPU_IncCSPC(-this.ins.imm);
+		s_jumped = true;
+	}
 	else
 		CPU_IncCSPC(this.ins.imm);
 }
@@ -996,6 +1162,7 @@ void CPU_TestIRQ()
 
 void CPU_DoIRQ(uint8_t irqNum)
 {
+	g_busTouched = true;
 	if (this.irqActive || this.fiqActive || !this.irqEnabled)
 		return;
 	this.irqActive	 = true;
@@ -1009,6 +1176,7 @@ void CPU_DoIRQ(uint8_t irqNum)
 
 void CPU_DoFIQ()
 {
+	g_busTouched = true;
 	if (this.fiqActive || !this.fiqEnabled)
 		return;
 	this.fiqActive				  = true;

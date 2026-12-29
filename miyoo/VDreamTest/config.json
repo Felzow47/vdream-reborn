@@ -1,0 +1,6 @@
+{
+	"label": "VDream Test",
+	"icon": "/mnt/SDCARD/App/VDreamTest/icon.png",
+	"launch": "launch.sh",
+	"description": "V.Smile"
+}

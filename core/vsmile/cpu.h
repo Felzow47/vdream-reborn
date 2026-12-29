@@ -83,6 +83,11 @@ void CPU_SaveState(SaveStateWriter write);
 bool CPU_LoadState(SaveStateReader read);
 void CPU_Reset();
 int32_t CPU_Tick();
+/* Interprets instructions until `budget` cycles are spent. */
+int32_t CPU_RunSlice(int32_t budget);
+/* Puts the real registers back after an idle loop; before anything but the CPU looks or time moves on. */
+void CPU_LeaveIdle(void);
+void CPU_LineEnd(void);
 void CPU_OpADD();
 void CPU_OpADC();
 void CPU_OpSUB();

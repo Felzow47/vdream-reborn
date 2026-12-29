@@ -34,15 +34,16 @@ typedef struct
 	bool spritesOn;
 } PpuLineJob;
 
-typedef struct
+struct PpuFrame
 {
 	PpuLineJob line[240];
 	uint32_t colorSets, spriteSets;
 	uint32_t colors[240][0x100];
 	Sprite_t sprites[240][0x100];
-} PpuFrame;
+};
 
-static PpuFrame s_direct; /* noted and drawn line by line */
+static PpuFrame s_direct;	/* noted and drawn line by line */
+static PpuFrame* s_capture; /* where the frame is noted for later, if asked */
 
 /* The palette as screen colours, 0 for a transparent entry (screen colours always have alpha set). */
 static uint32_t s_colors[0x100];
@@ -133,7 +134,9 @@ bool PPU_RenderLine()
 	{
 		uint32_t* out;
 
-		if (Video_ShouldRender() && (out = Video_GetLine(this.currLine)) != NULL)
+		if (s_capture)
+			PPU_NoteLine(s_capture, this.currLine);
+		else if (Video_ShouldRender() && (out = Video_GetLine(this.currLine)) != NULL)
 		{
 			PPU_NoteLine(&s_direct, this.currLine);
 			PPU_DrawLine(&s_direct, this.currLine, out);
@@ -681,6 +684,22 @@ static void PPU_DrawLine(const PpuFrame* frame, uint32_t line, uint32_t* out)
 		if (job->spritesOn)
 			PPU_DrawSprites(job, sprites, palette, out, (int32_t)line, depth);
 	}
+}
+
+PpuFrame* PPU_NewFrame(void)
+{
+	return ((PpuFrame*)calloc(1, sizeof(PpuFrame)));
+}
+
+void PPU_CaptureFrame(PpuFrame* frame)
+{
+	s_capture = frame;
+}
+
+void PPU_DrawFrame(const PpuFrame* frame, uint32_t* out)
+{
+	for (uint32_t line = 0; line < 240; line++)
+		PPU_DrawLine(frame, line, out + (size_t)line * 320);
 }
 
 uint16_t PPU_GetCurrLine()

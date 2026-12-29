@@ -235,6 +235,8 @@ void SPU_Cleanup();
 void SPU_SaveState(SaveStateWriter write);
 bool SPU_LoadState(SaveStateReader read);
 void SPU_Tick(int32_t cycles);
+/* How long SPU_Tick can wait without anything happening late; at least 1. */
+int32_t SPU_CyclesToEvent(void);
 void SPU_MixSample(void);
 uint16_t SPU_TickSample(uint8_t ch);
 void SPU_TickChannel(uint8_t ch, int32_t* left, int32_t* right);
