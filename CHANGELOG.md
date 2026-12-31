@@ -8,6 +8,8 @@
 
 - Les jeux V.Smile et V.Smile Baby demandent environ 20 % de calcul en moins au processeur, pour la même image.
 
+- Nouvelle app pour la console portable Miyoo Mini, avec son système d'origine : liste des jeux, menu en jeu, sauvegardes et réglages. Elle se trouve dans le dossier `miyoo` du dépôt.
+
 **Problèmes connus :**
 
 - *Mes premiers clics* et les jeux du *Clavier Tip Tap* ont besoin d'un vrai BIOS V.Smile : sans lui, ils plantent ou se bloquent.

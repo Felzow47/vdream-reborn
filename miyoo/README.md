@@ -1,8 +1,6 @@
 # VDream pour la Miyoo Mini
 
-Petite app V.Smile pour la Miyoo Mini, sur le système d'origine, sans RetroArch ni MAME. C'est un essai : elle lance un jeu directement, sans menu. Essayée sur une Miyoo Mini MY283.
-
-*Cars* tourne entre 52 et 54 images par seconde en jeu, à un peu moins de 90 % de la vitesse normale.
+Une app V.Smile et V.Smile Baby pour la Miyoo Mini, sur le système d'origine, sans RetroArch ni MAME. Essayée sur une Miyoo Mini MY283.
 
 > **Aucun jeu ni BIOS n'est fourni.** Il faut utiliser vos propres copies.
 
@@ -19,20 +17,44 @@ Si la commande `python3` n'existe pas : `PYTHON=python sh miyoo/build.sh`.
 
 ## Installer
 
-1. Copier le dossier `build-miyoo/App` à la racine de la carte SD.
-2. Mettre les jeux V.Smile (`.bin`) dans `App/VDreamTest/roms`.
-3. Mettre le BIOS V.Smile dans `App/VDreamTest/bios`, sous le nom `vsmile.bin` : certains jeux plantent sans lui.
-4. Lancer « VDream Test » dans les apps de la console.
+1. Copier le dossier `miyoo/build-miyoo/App` à la racine de la carte SD.
+2. Mettre les jeux (`.bin`) dans `App/VDream/roms`, directement ou rangés dans des sous-dossiers.
+3. Mettre les BIOS V.Smile et V.Smile Baby dans `App/VDream/bios`. Leur nom n'a pas d'importance, ils sont reconnus à leur taille, et s'il y en a plusieurs, on choisit dans les réglages. Certains jeux plantent sans eux.
+4. Lancer « VDream Reborn » dans les apps de la console.
+
+Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les jeux, les parties et les réglages restent.
 
 ## Utiliser
 
-- Au premier lancement, l'app demande d'appuyer sur chaque bouton.
-- **Bouton quitter** (ou MENU) : ferme l'app. Maintenu 2 secondes, il relance le réglage des boutons.
-- **Quitter maintenu + gauche ou droite** : change le son. *Juste* garde la bonne hauteur quand le jeu ralentit, *Simple* devient plus grave, *Doux* a moins d'aigus.
-- `log.txt`, dans le dossier de l'app, note la vitesse toutes les 5 secondes.
+- **Liste des jeux** : haut et bas pour choisir, gauche et droite pour changer de page, A pour jouer. Un point jaune signale une partie en cours.
+- **L et R** : tous les jeux, ceux de la V.Smile ou ceux de la V.Smile Baby.
+- **X** : la liste seule, avec le logo de la console, ou la liste avec un aperçu du jeu choisi.
+- **MENU pendant un jeu** : reprendre, sauvegarder et charger (4 emplacements par jeu), réglages, redémarrer la console, quitter le jeu.
+- **Quitter un jeu** : *Reprendre plus tard* pour retrouver le jeu exactement au même endroit, ou *Éteindre la console* pour un démarrage normal au prochain lancement. *Se souvenir de ce choix* évite la question, et se change dans les réglages.
+- **Redémarrer la console** l'éteint et la rallume. Comme sur la vraie V.Smile, un jeu qui garde la progression la retrouve : « Continuer la partie » dans *Cars*, par exemple.
+- **MENU dans la liste** : réglages, ou quitter VDream.
+
+| V.Smile | Miyoo Mini | V.Smile Baby | Miyoo Mini |
+|---|---|---|---|
+| Stick | Croix | Rouge, jaune, bleu, vert | A, B, X, Y |
+| Rouge, jaune, bleu, vert | A, B, X, Y | Orange | R1 |
+| OK | Start | Nuage | L1 |
+| Aide | L1 | Balle | Start |
+| ABC | R1 | Quitter | Select |
+| Quitter | Select | Modes 1, 2, 3 | Gauche, haut, droite |
+
+Les boutons de chaque console se changent dans les réglages, avec l'image de la vraie manette. On y règle aussi le volume, le son, le BIOS, la langue de la V.Smile (celle du BIOS), l'intro VTech, le compteur FPS et la langue de l'app (français ou anglais).
+
+*Cars* tourne entre 52 et 54 images par seconde sur la console, à un peu moins de 90 % de la vitesse normale. Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient plus grave, et *Doux* a moins d'aigus que *Juste*.
+
+## Fichiers de l'app
+
+- `parties` : les parties sauvegardées. `saves` : ce que certains jeux enregistrent eux-mêmes.
+- `reglages.txt` : les réglages. `log.txt` : la vitesse du dernier jeu, toutes les 10 secondes.
 
 ## Fonctionnement
 
-- `main.c` contient toute l'app : écran (`/dev/fb0`), son (`/dev/dsp`), boutons (`/dev/input`).
-- L'émulation occupe un cœur du processeur, le dessin de l'image et le son occupent l'autre.
+- `src/play.c` : le jeu. L'émulation occupe un cœur du processeur, le dessin de l'image et le son occupent l'autre.
+- `src/sound.c`, `src/screen.c`, `src/input.c` : `/dev/dsp`, `/dev/fb0`, `/dev/input`.
+- `src/menu.c`, `src/draw.c` : l'interface. Ses lettres et ses images sont dans `interface.bin`, fait par `tools/make_assets.py`.
 - Le cœur V.Smile est celui de la version PC, avec `VSmile_SetSlices` en plus : l'interpréteur avance par petits paquets et saute les boucles d'attente.
