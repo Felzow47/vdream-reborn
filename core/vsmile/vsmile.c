@@ -13,6 +13,9 @@
 
 Console g_console = CONSOLE_VSMILE;
 
+#define OFF_HELD 40	 /* frames the OFF button is held */
+#define OFF_FRAMES 600 /* and that the game has to turn itself off */
+
 static VSmile_t this;
 
 static bool s_hleBios = true;
@@ -169,6 +172,23 @@ void VSmile_RunFrame()
 	CPU_LeaveIdle();
 	Video_EndFrame();
 	this.step = false;
+}
+
+bool VSmile_PowerCycle(void)
+{
+	bool asleep = false;
+
+	Misc_TakeSleep();
+	for (int32_t i = 0; i < OFF_FRAMES && !asleep && !this.isHalted; i++)
+	{
+		GPIO_HoldOff(i < OFF_HELD);
+		VSmile_RunFrame();
+		asleep = Misc_TakeSleep();
+	}
+	GPIO_HoldOff(false);
+	if (!asleep) /* else it wakes up where it is, and starts the console with its RAM as it was */
+		VSmile_Reset();
+	return (asleep);
 }
 
 void VSmile_Reset()

@@ -225,14 +225,18 @@ static bool SaveOnLeaving(Game* game, bool off)
 	return true;
 }
 
-static void Restart(void)
+/* Turns the console off and on: a V.Smile game finds the progress it had put away. The Baby keeps nothing. */
+static void Restart(bool baby, const char* said)
 {
 	static int16_t dropped[1024 * 2];
 
-	Menu_Wait(T("Redémarrage...", "Restarting..."));
+	Menu_Wait(said);
 	PPU_CaptureFrame(NULL);
 	Video_SetNull(true);
-	Core_Reset();
+	if (baby)
+		Core_Reset();
+	else
+		fprintf(stderr, "console off: %s\n", VSmile_PowerCycle() ? "ok" : "the game did not answer");
 	while (Core_GetAudio(dropped, 1024) == 1024)
 		;
 }
@@ -280,8 +284,8 @@ const char* Play_Game(Game* game, int from, bool restart)
 	}
 	memset(s_picture, 0, sizeof(s_picture));
 	RunOn(1);
-	if (restart && loaded == LOAD_OK)
-		Restart();
+	if (restart && from != SLOT_NONE && loaded == LOAD_OK) /* the console was off: it only starts */
+		Restart(console == CONSOLE_VSMILEBABY, T("Chargement...", "Loading..."));
 	for (;;)
 	{
 		MenuChoice choice;
@@ -298,7 +302,7 @@ const char* Play_Game(Game* game, int from, bool restart)
 		}
 		choice = !g_leave ? Menu_Pause(game, s_picture) : g_set.leave == LEAVE_OFF ? MENU_LEAVE_OFF : MENU_LEAVE;
 		if (choice == MENU_RESTART)
-			Restart();
+			Restart(console == CONSOLE_VSMILEBABY, T("Redémarrage...", "Restarting..."));
 		else if (choice != MENU_RESUME)
 		{
 			if (!SaveOnLeaving(game, choice == MENU_LEAVE_OFF) && !g_leave)

@@ -129,11 +129,18 @@ void GPIO_SetIOA(uint16_t data, uint16_t mask)
 {
 }
 
+static bool s_offKey; /* the console's OFF button is held; the ON one, bit 6, never is */
+
+void GPIO_HoldOff(bool held)
+{
+	s_offKey = held;
+}
+
 uint16_t GPIO_GetIOB(uint16_t mask)
 {
 	if (g_console == CONSOLE_VSMILEBABY)
-		return (0x0080);
-	return (0x00c8 | Bus_GetChipSelectMode());
+		return (s_offKey ? 0 : 0x0080);
+	return ((s_offKey ? 0x0048 : 0x00c8) | Bus_GetChipSelectMode());
 }
 
 void GPIO_SetIOB(uint16_t data, uint16_t mask)

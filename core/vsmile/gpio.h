@@ -53,6 +53,7 @@ void GPIO_SetIOB(uint16_t data, uint16_t mask);
 uint16_t GPIO_GetIOC(uint16_t mask);
 void GPIO_SetIOC(uint16_t data, uint16_t mask);
 void GPIO_SetRegion(uint8_t region);
+void GPIO_HoldOff(bool held);
 void GPIO_SetIntroEnable(bool shouldShowIntro);
 
 #endif

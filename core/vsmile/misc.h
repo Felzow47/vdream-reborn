@@ -33,6 +33,7 @@ void Misc_Cleanup();
 void Misc_SaveState(SaveStateWriter write);
 bool Misc_LoadState(SaveStateReader read);
 void Misc_Reset();
+bool Misc_TakeSleep(void); /* whether the game asked to sleep since the last call */
 void Misc_Update(int32_t cycles);
 uint16_t Misc_Read(uint16_t addr);
 void Misc_Write(uint16_t addr, uint16_t write);

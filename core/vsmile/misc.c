@@ -4,6 +4,7 @@
 #include "misc.h"
 
 static Misc_t this;
+static bool s_asleep;		/* the game has asked for the sleep that turns the console off */
 static uint32_t s_prngLate; /* steps the shift registers have not made yet */
 
 static void Misc_SyncPRNG(void)
@@ -89,6 +90,14 @@ void Misc_Reset()
 	Alarm_Reset(this.adcTimers[3]);
 }
 
+bool Misc_TakeSleep(void)
+{
+	bool asleep = s_asleep;
+
+	s_asleep = false;
+	return (asleep);
+}
+
 void Misc_Update(int32_t cycles)
 {
 	Alarm_Tick(this.watchdogTimer, cycles);
@@ -166,6 +175,7 @@ void Misc_Write(uint16_t addr, uint16_t data)
 			return;
 		case 0x3d28:
 			this.sleepMode = data;
+			s_asleep	   = s_asleep || data == 0xaa55;
 			return;
 		case 0x3d29:
 			this.wakeupSrc = data;
