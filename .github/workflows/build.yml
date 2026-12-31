@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0+
 
 name: build
+# What the list of runs shows: the version, or that nothing was published. "3.1.0" and "v3.1.0" both show v3.1.0.
+run-name: >-
+  ${{ github.event_name == 'push' && github.ref_name
+  || startsWith(inputs.version, 'v') && inputs.version
+  || inputs.version != '' && format('v{0}', inputs.version)
+  || 'Essai, sans publication' }}
 
 # A push alone builds nothing. Two ways to publish a version, 3.1.0 for example:
 #   git tag v3.1.0 && git push origin v3.1.0
