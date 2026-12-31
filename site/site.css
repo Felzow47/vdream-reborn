@@ -89,14 +89,14 @@ figcaption { font-size: 15px; line-height: 24px; color: var(--soft); margin-top:
 .shots figure:first-child { grid-column: 1 / -1; }
 .shots img { width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
 
-.handheld { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 40px 64px; align-items: start; }
+.handheld { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 40px 64px; align-items: center; }
 .handheld ul { margin-top: 24px; }
 .handheld h3 { margin: 32px 0 12px; }
 .handheld ol { padding-left: 20px; display: grid; gap: 8px; }
-.photos { display: grid; grid-template-rows: auto auto 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.photos { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
 .photos img { width: 100%; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
 .photos .wide { grid-column: 1 / -1; border-radius: 12px; }
-.photos .tall { grid-row: span 2; }
+.photos .tall { grid-row: span 2; height: 0; min-height: 100%; object-fit: cover; }
 
 .steps { padding-left: 24px; display: grid; gap: 24px; }
 .steps li { padding-left: 8px; }
@@ -165,7 +165,7 @@ footer p + p { margin-top: 12px; }
 	.files td { border: 0; padding: 0; }
 	.files td:nth-child(2) { grid-row: 2; }
 	.files td:nth-child(3) { grid-area: 2 / 2; text-align: right; }
-	.files td:last-child { grid-area: 1 / 2; }
+	.files td:last-child { grid-area: 1 / 2; text-align: right; }
 	footer .in { grid-template-columns: minmax(0, 1fr); }
 	.lists table, .lists tbody { display: block; }
 	.lists thead { display: none; }
