@@ -12,8 +12,9 @@ name: build
 #   vdream-<version>-windows-x64-portable.zip      the portable Windows build, settings beside the program
 #   vdream-<version>-linux-x64.AppImage            the Linux build
 #   vdream-<version>-linux-x64.flatpak             the Flatpak bundle
+#   vdream-<version>-miyoo-mini.zip                the Miyoo Mini app: its App folder goes on the SD card
 #   SHA256SUMS.txt                                 their checksums, which the updater verifies
-# The Linux builds are extras: when one fails, the release goes out without it.
+# The Linux and Miyoo Mini builds are extras: when one fails, the release goes out without it.
 # Only when started by hand (Actions > build > Run workflow), as artifacts: the core alone (vdcore) for Windows,
 # the Android package and the WebAssembly core module.
 on:
@@ -444,6 +445,40 @@ jobs:
           path: vdream-*-linux-x64.flatpak
           if-no-files-found: error
 
+  # The V.Smile and V.Smile Baby app of the Miyoo Mini (miyoo/), cross-built with Zig for its processor and its glibc.
+  miyoo:
+    needs: version
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install ziglang==0.17.1
+      - run: sh miyoo/build.sh
+      # On an emulated ARM processor, with files in place of the screen, the sound and the buttons. It has to show its
+      # list, without a game, until it is told to stop.
+      - name: The app starts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user libc6-armhf-cross
+          cp -r miyoo/build-miyoo/App/VDream "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP/try"
+          mkfifo buttons
+          export VDREAM_SCREEN=$PWD/screen VDREAM_DSP=/dev/null VDREAM_INPUT=$PWD/buttons
+          timeout --preserve-status -k 10 10 qemu-arm -L /usr/arm-linux-gnueabihf ./vdream-miyoo
+          [ "$(tr -d '\0' < screen | head -c 1 | wc -c)" = 1 ] || { echo "::error::The app showed nothing"; exit 1; }
+      - name: Zip
+        run: cd miyoo/build-miyoo && zip -r "$GITHUB_WORKSPACE/vdream-$VERSION-miyoo-mini.zip" App
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vdream-miyoo-mini
+          path: vdream-*-miyoo-mini.zip
+          if-no-files-found: error
+
   # The core as a WebAssembly module. A workflow artifact only: nothing in the release uses it.
   wasm:
     needs: version
@@ -478,7 +513,7 @@ jobs:
 
   release:
     if: needs.version.outputs.publish == 'true'
-    needs: [version, linux, windows, windows-installer, flatpak]
+    needs: [version, linux, windows, windows-installer, flatpak, miyoo]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -502,6 +537,11 @@ jobs:
         with:
           name: vdream-flatpak
           path: release
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: vdream-miyoo-mini
+          path: release
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -519,5 +559,6 @@ jobs:
             echo "- **vdream-$VERSION-windows-x64-portable.zip** : version portable, à décompresser, puis lancer vdream.exe."
             [ ! -f "release/vdream-$VERSION-linux-x64.AppImage" ] || echo "- **vdream-$VERSION-linux-x64.AppImage** : version Linux, à rendre exécutable, puis à lancer."
             [ ! -f "release/vdream-$VERSION-linux-x64.flatpak" ] || echo "- **vdream-$VERSION-linux-x64.flatpak** : version Linux, en paquet Flatpak."
+            [ ! -f "release/vdream-$VERSION-miyoo-mini.zip" ] || echo "- **vdream-$VERSION-miyoo-mini.zip** : version Miyoo Mini, dont le dossier App se copie à la racine de la carte SD."
           } > notes.md
           gh release create "$tag" release/* --target "$GITHUB_SHA" --title "VDream Reborn $VERSION" --notes-file notes.md
