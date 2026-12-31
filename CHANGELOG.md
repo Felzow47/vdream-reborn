@@ -6,6 +6,8 @@
 
 - Le son des jeux V.Smile et V.Smile Baby ne claque plus à chaque début ou fin de voix, de bruitage ou de note.
 
+- Les éléments transparents des jeux V.Smile et V.Smile Baby s'affichent enfin en transparence. Dans *Cars*, le brouillard sur la route ne remplit plus l'écran de gris ; dans *Shrek*, on voit le personnage derrière les murs ; dans *Winnie*, la carte des activités apparaît.
+
 - Les jeux V.Smile et V.Smile Baby demandent environ 20 % de calcul en moins au processeur, pour la même image.
 
 - Nouvelle app pour la console portable Miyoo Mini, avec son système d'origine : liste des jeux, menu en jeu, sauvegardes et réglages. Elle se trouve dans le dossier `miyoo` du dépôt.

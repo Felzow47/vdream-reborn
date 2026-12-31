@@ -18,7 +18,8 @@ typedef union
 		uint16_t height : 2;
 		uint16_t palBank : 4;
 		uint16_t depth : 2;
-		uint16_t : 2;
+		uint16_t blend : 1; /* sprites only: a layer has it in TileCtrl_t */
+		uint16_t : 1;
 	};
 } TileAttr_t;
 

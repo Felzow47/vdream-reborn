@@ -32,6 +32,7 @@ typedef struct
 	uint16_t spriteSegment;
 	uint8_t colors, sprites; /* which of the frame's palettes and sprite lists; */
 	bool spritesOn;
+	uint8_t opacity; /* of what is drawn see-through, in quarters */
 } PpuLineJob;
 
 struct PpuFrame
@@ -388,8 +389,18 @@ static inline uint16_t PPU_Pixels(const PpuLineJob* job, uint32_t addr)
 	return (rom ? rom[addr & 0xfffff] : Bus_Load(addr));
 }
 
+/* One colour over another, `opacity` quarters of it. */
+static inline uint32_t PPU_Mix(uint32_t under, uint32_t over, uint32_t opacity)
+{
+	uint32_t rb = ((under & 0xff00ffu) * (4 - opacity) + (over & 0xff00ffu) * opacity) >> 2 & 0xff00ffu;
+	uint32_t g	= ((under & 0x00ff00u) * (4 - opacity) + (over & 0x00ff00u) * opacity) >> 2 & 0x00ff00u;
+
+	return (0xff000000u | rb | g);
+}
+
 static void PPU_DrawStrip(const PpuLineJob* job, const uint32_t* palette, uint32_t* out, uint32_t line, int32_t xPos,
-						  int32_t tileWidth, uint32_t nc, uint32_t palOffset, uint32_t tileData, bool hFlip, bool vFlip)
+						  int32_t tileWidth, uint32_t nc, uint32_t palOffset, uint32_t tileData, bool hFlip, bool vFlip,
+						  bool blend)
 {
 	uint32_t m	   = tileData;
 	uint32_t bits  = 0;
@@ -444,7 +455,7 @@ static void PPU_DrawStrip(const PpuLineJob* job, const uint32_t* palette, uint32
 				nbits -= nc;
 				color = colors[bits >> nbits & mask];
 				if (color)
-					*dst = color;
+					*dst = blend ? PPU_Mix(*dst, color, job->opacity) : color;
 				dst += step;
 			} while (--n);
 		}
@@ -478,7 +489,7 @@ static void PPU_DrawStrip(const PpuLineJob* job, const uint32_t* palette, uint32
 		if (x >= 0 && x < 320)
 		{
 			if (color)
-				out[x] = color;
+				out[x] = blend ? PPU_Mix(out[x], color, job->opacity) : color;
 			if (this.flipVisualEnabled)
 			{
 				uint16_t color = 0x0000;
@@ -570,13 +581,15 @@ static void PPU_NoteLine(PpuFrame* frame, uint32_t line)
 	job->sprites	   = (uint8_t)(frame->spriteSets - 1);
 	job->spriteSegment = this.spriteSegment;
 	job->spritesOn	   = this.layerEnabled[2] && this.spriteEnable;
+	job->opacity	   = (uint8_t)((this.blendLevel & 3) + 1);
 	PPU_NoteLayer(&job->layer[0], 0, (int32_t)line);
 	PPU_NoteLayer(&job->layer[1], 1, (int32_t)line);
 }
 
 static void PPU_DrawBitmap(const PpuLineJob* job, const PpuLayerJob* L, const uint32_t* palette, uint32_t* out)
 {
-	uint32_t addr = L->bitmap;
+	uint32_t opacity = L->ctrl.blendEnable ? job->opacity : 4;
+	uint32_t addr	 = L->bitmap;
 
 	if (L->ctrl.directColor)
 	{
@@ -585,7 +598,7 @@ static void PPU_DrawBitmap(const PpuLineJob* job, const PpuLayerJob* L, const ui
 			uint16_t data = PPU_Pixels(job, addr++ & 0x3fffff);
 
 			if (!(data & 0x8000))
-				out[i] = RGB5A1_TO_RGBA8(data & 0x7fff);
+				out[i] = PPU_Mix(out[i], RGB5A1_TO_RGBA8(data & 0x7fff), opacity);
 		}
 		return;
 	}
@@ -595,9 +608,9 @@ static void PPU_DrawBitmap(const PpuLineJob* job, const PpuLayerJob* L, const ui
 		uint32_t left = palette[data & 0xff], right = palette[data >> 8];
 
 		if (left)
-			out[i] = left;
+			out[i] = PPU_Mix(out[i], left, opacity);
 		if (right)
-			out[i + 1] = right;
+			out[i + 1] = PPU_Mix(out[i + 1], right, opacity);
 	}
 }
 
@@ -619,6 +632,7 @@ static void PPU_DrawLayer(const PpuLineJob* job, const PpuLayerJob* L, const uin
 	for (int32_t i = 0; i < 320 / width + 3; i++, xPos += width)
 	{
 		uint32_t row = L->y & (height - 1);
+		bool blend	 = L->ctrl.regSet ? L->ctrl.blendEnable : L->tileAttr[i] >> 6 & 1;
 
 		if (!L->ctrl.regSet)
 			attr.raw =
@@ -628,7 +642,7 @@ static void PPU_DrawLayer(const PpuLineJob* job, const PpuLayerJob* L, const uin
 		if (L->tile[i])
 			PPU_DrawStrip(job, palette, out, line, xPos, width, nc, (uint32_t)attr.palBank << 4 >> nc << nc,
 						  ((uint32_t)L->segment << 6) + rowWords * height * L->tile[i] + row * rowWords, attr.hFlip,
-						  attr.vFlip);
+						  attr.vFlip, blend);
 	}
 }
 
@@ -653,7 +667,7 @@ static void PPU_DrawSprites(const PpuLineJob* job, const Sprite_t* sprites, cons
 		row		 = (uint32_t)(attr.vFlip ? height - (line - yPos) - 1 : line - yPos);
 		PPU_DrawStrip(job, palette, out, line, xPos, width, nc, (uint32_t)attr.palBank << 4,
 					  ((uint32_t)job->spriteSegment << 6) + rowWords * height * sprite->tileID + row * rowWords,
-					  attr.hFlip, attr.vFlip);
+					  attr.hFlip, attr.vFlip, attr.blend);
 		if (this.spriteOutlinesEnabled)
 		{
 			bool edge = line == yPos || line == yPos + height - 1;
