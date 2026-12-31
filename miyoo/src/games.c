@@ -175,6 +175,43 @@ static void NameSaved(Game* game)
 			*c = '_';
 }
 
+/* Before the games' own progress had its place, it was only in the paused game: copies it from there, once. */
+static void SplitProgress(void)
+{
+	for (int i = 0; i < g_gameCount; i++)
+	{
+		const Game* game = g_games + i;
+		char from[512], to[512], part[520], block[4096];
+		FILE *in, *out;
+		size_t n;
+		bool ok;
+
+		if (game->baby || !game->started || Games_HasSlot(game, SLOT_OFF))
+			continue;
+		Games_SlotPath(game, SLOT_AUTO, "state", from, sizeof(from));
+		Games_SlotPath(game, SLOT_OFF, "state", to, sizeof(to));
+		snprintf(part, sizeof(part), "%s.tmp", to);
+		in	= fopen(from, "rb");
+		out = fopen(part, "wb");
+		ok	= in && out;
+		while (ok && (n = fread(block, 1, sizeof(block), in)))
+			ok = fwrite(block, 1, n, out) == n;
+		ok = ok && !ferror(in);
+		if (in)
+			fclose(in);
+		if (out && fclose(out))
+			ok = false;
+		if (!ok || rename(part, to))
+		{
+			remove(part);
+			return; /* tried again next time */
+		}
+	}
+	sync();
+	g_set.ownProgress = true;
+	Settings_Save();
+}
+
 void Games_Find(void)
 {
 	mkdir(SAVED, 0755);
@@ -187,6 +224,8 @@ void Games_Find(void)
 		NameSaved(g_games + i);
 		g_games[i].started = Games_HasSlot(g_games + i, SLOT_AUTO);
 	}
+	if (!g_set.ownProgress)
+		SplitProgress();
 	fprintf(stderr, "games: %d\n", g_gameCount);
 }
 
@@ -269,7 +308,8 @@ bool Games_SaveSlot(Game* game, int slot, const uint32_t* picture)
 		return false;
 	}
 	Games_SlotPath(game, slot, "shot", path, sizeof(path));
-	SaveShot(path, picture);
+	if (picture)
+		SaveShot(path, picture);
 	sync();
 	if (slot == SLOT_AUTO)
 		game->started = true;
@@ -298,6 +338,15 @@ void Games_DropSlot(Game* game, int slot)
 	remove(path);
 	if (slot == SLOT_AUTO)
 		game->started = false;
+}
+
+int Games_SlotSize(const Game* game, int slot)
+{
+	char path[512];
+	struct stat64 st;
+
+	Games_SlotPath(game, slot, "state", path, sizeof(path));
+	return stat64(path, &st) ? 0 : (int)st.st_size;
 }
 
 #define BIOS_MAX 16

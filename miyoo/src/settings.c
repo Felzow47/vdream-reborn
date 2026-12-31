@@ -71,6 +71,8 @@ void Settings_Load(void)
 			g_set.leave = Between(n, LEAVE_COUNT);
 		else if (!strcmp(line, "preview"))
 			g_set.preview = n;
+		else if (!strcmp(line, "progress"))
+			g_set.ownProgress = n;
 		else if (!strcmp(line, "bios"))
 			snprintf(g_set.bios[0], sizeof(g_set.bios[0]), "%s", value);
 		else if (!strcmp(line, "biosbaby"))
@@ -95,7 +97,8 @@ void Settings_Save(void)
 		return;
 	fprintf(f, "sound=%d\nvolume=%d\nregion=%d\nenglish=%d\nintro=%d\ncounter=%d\ngame=%s\n", g_set.sound, g_set.volume, g_set.region,
 			g_set.english, g_set.intro, g_set.counter, g_set.lastGame);
-	fprintf(f, "consoles=%d\npreview=%d\nleave=%d\n", g_set.consoles, g_set.preview, g_set.leave);
+	fprintf(f, "consoles=%d\npreview=%d\nleave=%d\nprogress=%d\n", g_set.consoles, g_set.preview, g_set.leave,
+			g_set.ownProgress);
 	fprintf(f, "bios=%s\nbiosbaby=%s\n", g_set.bios[0], g_set.bios[1]);
 	for (int i = 0; i < KEY_FUNCTIONS; i++)
 		fprintf(f, "key%d=%d\n", i, g_set.keys[0][i]);

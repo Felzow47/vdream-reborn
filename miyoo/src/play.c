@@ -219,9 +219,11 @@ bool Play_Init(void)
 
 static bool SaveOnLeaving(Game* game, bool off)
 {
-	if (!Games_SaveSlot(game, off ? SLOT_OFF : SLOT_AUTO, s_picture))
+	if (!game->baby && !Games_SaveSlot(game, SLOT_OFF, NULL)) /* the Baby keeps nothing */
 		return false;
-	Games_DropSlot(game, off ? SLOT_AUTO : SLOT_OFF);
+	if (!off)
+		return Games_SaveSlot(game, SLOT_AUTO, s_picture);
+	Games_DropSlot(game, SLOT_AUTO);
 	return true;
 }
 

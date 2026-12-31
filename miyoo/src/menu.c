@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define WHITE RGB(240, 242, 246)
 #define GREY RGB(150, 157, 170)
@@ -438,6 +439,8 @@ static void About(void)
 		}
 }
 
+static void DataScreen(void);
+
 static void BiosScreen(void)
 {
 	int chosen = 0;
@@ -505,6 +508,7 @@ enum
 	SET_LEAVE,
 	SET_KEYS,
 	SET_BIOS,
+	SET_DATA,
 	SET_REGION,
 	SET_INTRO,
 	SET_LANGUAGE,
@@ -558,6 +562,7 @@ static void SettingsScreen(void)
 			[SET_KEYS]	   = {T("Boutons", "Buttons"), "", T("Pour la V.Smile et la V.Smile Baby.",
 			  "For the V.Smile and the V.Smile Baby.")},
 			[SET_BIOS]	   = {"BIOS", "", T("Pour la V.Smile et la V.Smile Baby.", "For the V.Smile and the V.Smile Baby.")},
+			[SET_DATA]	   = {T("Sauvegardes", "Saves"), "", T("Voir et effacer les sauvegardes.", "See and erase the saves.")},
 			[SET_REGION]   = {T("Langue de la V.Smile", "V.Smile language"), regions[g_set.region], later},
 			[SET_INTRO]	   = {T("Intro VTech", "VTech intro"), g_set.intro ? T("Oui", "On") : T("Non", "Off"), later},
 			[SET_LANGUAGE] = {T("Langue de l'app", "App language"), g_set.english ? "English" : "Français", ""},
@@ -608,6 +613,8 @@ static void SettingsScreen(void)
 					KeysScreen();
 				else if (chosen == SET_BIOS)
 					BiosScreen();
+				else if (chosen == SET_DATA)
+					DataScreen();
 				else if (chosen == SET_ABOUT)
 					About();
 				break;
@@ -896,6 +903,212 @@ static const char* SlotName(int slot)
 		return T("Partie en cours", "Game in progress");
 	snprintf(name, sizeof(name), T("Emplacement %d", "Slot %d"), slot);
 	return name;
+}
+
+static bool AskErase(const char* title, const char* text)
+{
+	return Ask(title, text, (const char* const[]){T("Effacer", "Erase"), T("Annuler", "Cancel")}, 2, 1) == 0;
+}
+
+/* How many saved games of the emulator there are, the paused one included. */
+static int SaveCount(const Game* game)
+{
+	int count = 0;
+
+	for (int i = SLOT_AUTO; i <= SLOT_COUNT; i++)
+		count += Games_HasSlot(game, i);
+	return count;
+}
+
+/* The saved games of one game, to erase them. */
+static void SavesScreen(Game* game)
+{
+	static uint16_t shot[SLOT_COUNT + 1][SHOT_W * SHOT_H];
+	bool used[SLOT_COUNT + 1], seen[SLOT_COUNT + 1];
+	int chosen = 0;
+
+	for (int i = 0; i <= SLOT_COUNT; i++)
+	{
+		used[i] = Games_HasSlot(game, i);
+		seen[i] = used[i] && Games_LoadShot(game, i, shot[i]);
+	}
+	while (chosen < SLOT_COUNT && !used[chosen])
+		chosen++;
+	for (;;)
+	{
+		int first = chosen, last = chosen;
+
+		Background();
+		Header(T("Sauvegardes", "Saves"));
+		Draw_Text(&s_ui, FONT_NORMAL, 16, 66, UI_W - 32, WHITE, game->name);
+		for (int i = 0; i <= SLOT_COUNT; i++)
+			Slot(16 + i % 3 * 207, 104 + i / 3 * 162, 194, 146, SlotName(i), used[i], seen[i] ? shot[i] : NULL, i == chosen);
+		if (used[chosen])
+			HINTS(HINT_A(T("Effacer", "Erase")), HINT_X(T("Tout effacer", "Erase all")), HINT_B(T("Retour", "Back")));
+		else
+			HINTS(HINT_X(T("Tout effacer", "Erase all")), HINT_B(T("Retour", "Back")));
+		Screen_Show(&s_ui);
+		switch (Input_WaitUi())
+		{
+			case UI_LEFT:
+				chosen = Step(chosen, -1, SLOT_COUNT + 1);
+				continue;
+			case UI_RIGHT:
+				chosen = Step(chosen, 1, SLOT_COUNT + 1);
+				continue;
+			case UI_UP:
+			case UI_DOWN:
+				chosen = chosen >= 3 ? chosen - 3 : chosen + 3 > SLOT_COUNT ? SLOT_COUNT : chosen + 3;
+				continue;
+			case UI_OK:
+				if (!used[chosen] || !AskErase(T("Effacer cette sauvegarde ?", "Erase this save?"), NULL))
+					continue;
+				break;
+			case UI_X:
+				if (!AskErase(T("Effacer toutes les sauvegardes ?", "Erase all the saves?"), game->name))
+					continue;
+				first = SLOT_AUTO;
+				last  = SLOT_COUNT;
+				break;
+			case UI_NONE:
+			case UI_BACK:
+			case UI_MENU:
+				return;
+			default:
+				continue;
+		}
+		for (int i = first; i <= last; i++)
+		{
+			Games_DropSlot(game, i);
+			used[i] = false;
+		}
+		sync();
+		if (!SaveCount(game))
+			return;
+	}
+}
+
+#define DATA_ROWS 7
+
+/* What is kept for each game: the progress the games saved themselves, and the saved games of the emulator. */
+static void DataScreen(void)
+{
+	int* rows = malloc((size_t)(g_gameCount + 1) * sizeof(int));
+	int tab = 0, count = 0, chosen = 0, top = 0;
+	bool look = true;
+
+	if (!rows)
+		return;
+	if (s_overGame) /* the game would only put its data back */
+	{
+		free(rows);
+		Menu_Message(T("Sauvegardes", "Saves"), T("Quitte d'abord le jeu.", "Quit the game first."));
+		return;
+	}
+	for (;;)
+	{
+		const char* const tabs[2] = {T("Jeux V.Smile", "V.Smile games"), T("Émulateur", "Emulator")};
+		Game* game;
+		int x = 10;
+
+		if (look)
+		{
+			count = 0;
+			for (int i = 0; i < g_gameCount; i++)
+				if (tab ? SaveCount(g_games + i) > 0 : !g_games[i].baby && Games_HasSlot(g_games + i, SLOT_OFF))
+					rows[count++] = i;
+			look = false;
+		}
+		chosen = chosen >= count ? count - 1 : chosen;
+		chosen = chosen < 0 ? 0 : chosen;
+		top	   = chosen < top ? chosen : chosen >= top + DATA_ROWS ? chosen - DATA_ROWS + 1 : top;
+		game   = count ? g_games + rows[chosen] : NULL;
+		Background();
+		Header(T("Sauvegardes", "Saves"));
+		for (int i = 0; i < 2; i++)
+		{
+			int w = Draw_TextWidth(FONT_SMALL, tabs[i]) + 32;
+
+			Draw_Box(&s_ui, x, 60, w, 34, 9, i == tab ? BLUE : PANEL);
+			Draw_Text(&s_ui, FONT_SMALL, x + 16, 66, 0, i == tab ? WHITE : GREY, tabs[i]);
+			x += w + 8;
+		}
+		if (!count)
+			Draw_Text(&s_ui, FONT_NORMAL, 40, 200, 0, GREY,
+					  T("Aucune sauvegarde.", "No saves."));
+		for (int i = top; i < count && i < top + DATA_ROWS; i++)
+		{
+			const Game* g	  = g_games + rows[i];
+			const Image* icon = &g_icons[g->baby ? CONSOLES_BABY : CONSOLES_VSMILE];
+			int y = LIST_Y + (i - top) * ROW_H, right = 612, n = tab ? SaveCount(g) : (Games_SlotSize(g, SLOT_OFF) + 1023) / 1024;
+			char text[32];
+
+			snprintf(text, sizeof(text), tab ? "%d" : T("%d Ko", "%d KB"), n);
+			Draw_Box(&s_ui, 10, y, 612, ROW_H - 4, 8, i == chosen ? BLUE : PANEL);
+			Draw_Image(&s_ui, icon, 20 + (30 - icon->w) / 2, y + (ROW_H - 4 - icon->h) / 2);
+			right -= Draw_TextWidth(FONT_SMALL, text);
+			Draw_Text(&s_ui, FONT_SMALL, right, y + 9, 0, i == chosen ? WHITE : GREY, text);
+			Draw_Text(&s_ui, FONT_NORMAL, 60, y + 6, right - 12 - 60, WHITE, g->name);
+		}
+		if (count > DATA_ROWS)
+		{
+			int track = DATA_ROWS * ROW_H - 4, h = track * DATA_ROWS / count;
+
+			h = h < 24 ? 24 : h;
+			Draw_Box(&s_ui, 629, LIST_Y, 4, track, 2, PANEL);
+			Draw_Box(&s_ui, 629, LIST_Y + (track - h) * top / (count - DATA_ROWS), 4, h, 2, RGB(96, 104, 122));
+		}
+		Draw_Text(&s_ui, FONT_SMALL, 16, 404, UI_W - 32, GREY,
+				  tab ? T("Parties en cours et emplacements 1 à 4.", "Games in progress and slots 1 to 4.")
+					  : T("Enregistrées par les jeux eux-mêmes, comme sur la vraie V.Smile.",
+							"Made by the games themselves, like on the real V.Smile."));
+		if (count)
+			HINTS(HINT_A(tab ? T("Ouvrir", "Open") : T("Effacer", "Erase")), HINT("L / R", tabs[!tab]),
+				  HINT_B(T("Retour", "Back")));
+		else
+			HINTS(HINT("L / R", tabs[!tab]), HINT_B(T("Retour", "Back")));
+		Screen_Show(&s_ui);
+		switch (Input_WaitUi())
+		{
+			case UI_UP:
+				chosen = count ? Step(chosen, -1, count) : 0;
+				break;
+			case UI_DOWN:
+				chosen = count ? Step(chosen, 1, count) : 0;
+				break;
+			case UI_LEFT:
+				chosen -= DATA_ROWS;
+				break;
+			case UI_RIGHT:
+				chosen += DATA_ROWS;
+				break;
+			case UI_L:
+			case UI_R:
+				tab	   = !tab;
+				chosen = top = 0;
+				look		 = true;
+				break;
+			case UI_OK:
+				if (!game)
+					break;
+				look = true;
+				if (tab)
+					SavesScreen(game);
+				else if (AskErase(T("Effacer la sauvegarde du jeu ?", "Erase the game's own save?"), game->name))
+				{
+					Games_DropSlot(game, SLOT_OFF);
+					sync();
+				}
+				break;
+			case UI_NONE:
+			case UI_BACK:
+			case UI_MENU:
+				free(rows);
+				return;
+			default:
+				break;
+		}
+	}
 }
 
 /* ---- during a game ---- */

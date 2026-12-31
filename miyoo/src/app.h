@@ -56,6 +56,7 @@ typedef struct Settings
 {
 	int sound, volume, region, consoles, leave;
 	bool english, intro, counter, preview; /* preview: a picture of the chosen game beside the list */
+	bool ownProgress; /* the games' own progress has its place in parties: SLOT_OFF */
 	uint16_t keys[2][KEY_FUNCTIONS]; /* for the V.Smile and the Baby */
 	char lastGame[512];
 	char bios[2][256]; /* for the V.Smile and the Baby: a file of the bios folder, "" the first one, NO_BIOS none */
@@ -168,9 +169,9 @@ typedef struct Game
 	bool started; /* there is a game to resume */
 } Game;
 
-#define SLOT_AUTO 0 /* where leaving a game puts it; 1 to SLOT_COUNT are the person's */
+#define SLOT_AUTO 0 /* the paused game; 1 to SLOT_COUNT are the person's */
 #define SLOT_COUNT 4
-#define SLOT_OFF 5 /* where leaving a game puts it with LEAVE_OFF: the console was turned off */
+#define SLOT_OFF 5 /* a V.Smile game's own progress: the console's memory when the game was last left, paused or not */
 #define SLOT_NONE -1
 
 extern Game* g_games;
@@ -181,7 +182,7 @@ const char* Games_Language(const Game* game); /* "" if unknown */
 void Games_SlotPath(const Game* game, int slot, const char* extension, char* out, size_t size);
 bool Games_HasSlot(const Game* game, int slot);
 bool Games_LoadShot(const Game* game, int slot, uint16_t* shot);
-bool Games_SaveSlot(Game* game, int slot, const uint32_t* picture);
+bool Games_SaveSlot(Game* game, int slot, const uint32_t* picture); /* picture: NULL for none */
 typedef enum LoadResult
 {
 	LOAD_OK,
@@ -190,6 +191,7 @@ typedef enum LoadResult
 } LoadResult;
 LoadResult Games_LoadSlot(const Game* game, int slot);
 void Games_DropSlot(Game* game, int slot);
+int Games_SlotSize(const Game* game, int slot); /* in bytes, 0 if there is none */
 /* The consoles' own programs, recognized by their size. The one the settings ask for: a path, or NULL. */
 const char* Games_Bios(bool baby);
 void Games_NextBios(bool baby, int by); /* chooses the next one in the folder; none comes after the last */

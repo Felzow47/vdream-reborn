@@ -33,6 +33,7 @@ Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les j
 - **Quitter un jeu** : *Reprendre plus tard* pour retrouver le jeu exactement au même endroit, ou *Éteindre la console* pour un démarrage normal au prochain lancement. *Se souvenir de ce choix* évite la question, et se change dans les réglages.
 - **Redémarrer la console** l'éteint et la rallume. Comme sur la vraie V.Smile, un jeu qui garde la progression la retrouve : « Continuer la partie » dans *Cars*, par exemple.
 - **MENU dans la liste** : réglages, ou quitter VDream.
+- **Réglages, Sauvegardes** : effacer, jeu par jeu, les sauvegardes faites par les jeux V.Smile eux-mêmes ou celles de l'émulateur (L et R pour changer d'onglet).
 
 | V.Smile | Miyoo Mini | V.Smile Baby | Miyoo Mini |
 |---|---|---|---|
@@ -49,7 +50,7 @@ Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient p
 
 ## Fichiers de l'app
 
-- `parties` : les parties sauvegardées. `saves` : ce que certains jeux enregistrent eux-mêmes.
+- `parties` : les sauvegardes des jeux V.Smile (`-5`), les parties en cours (`-0`) et les emplacements (`-1` à `-4`).
 - `reglages.txt` : les réglages. `log.txt` : la vitesse du dernier jeu, toutes les 10 secondes.
 
 ## Fonctionnement
