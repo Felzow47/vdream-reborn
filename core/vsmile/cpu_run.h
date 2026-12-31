@@ -32,11 +32,18 @@
 	(!(((to) ^ (uint32_t)(ip - base)) >> 20) && ((to) & 0xfffff) >= reach + ((to) < 0x100000 ? 0x4000 : 0) &&          \
 	 ((to) & 0xfffff) + reach <= 0x100000)
 
+/* Straight to the code of the next instruction where the compiler can jump to a stored label (GCC, Clang);
+ * through one switch elsewhere (Microsoft's), which does the same, a little slower. */
+#ifdef __GNUC__
+#	define DISPATCH() goto* code[s_kind[ins >> 3]]
+#else
+#	define DISPATCH() goto dispatch
+#endif
 #define NEXT()                                                                                                        \
 	do                                                                                                                 \
 	{                                                                                                                  \
 		ins = *ip++;                                                                                                   \
-		goto* code[s_kind[ins >> 3]];                                                                                  \
+		DISPATCH();                                                                                                   \
 	} while (0)
 
 #if WATCH
@@ -254,9 +261,11 @@
  * instruction. The caller has checked CPU_IrqQuiet. */
 static int32_t RUN_NAME(int32_t budget)
 {
-#define ENTRY(name) &&k_##name,
+#ifdef __GNUC__
+#	define ENTRY(name) &&k_##name,
 	static const void* const code[] = {CPU_KINDS(ENTRY)};
-#undef ENTRY
+#	undef ENTRY
+#endif
 	uint16_t* const ram = g_bus.ram;
 	uint16_t* const r	= this.r;
 	const uint16_t *ip, *base;
@@ -340,6 +349,18 @@ lostSynced:
 out:
 	SYNC();
 	return (total);
+
+#ifndef __GNUC__
+dispatch:
+	switch (s_kind[ins >> 3])
+	{
+#	define ENTRY(name)                                                                                               \
+		case KIND_##name:                                                                                              \
+			goto k_##name;
+		CPU_KINDS(ENTRY)
+#	undef ENTRY
+	}
+#endif
 
 k_SLOW:
 	goto slow;
@@ -532,6 +553,7 @@ k_MULS:
 #undef IMM6
 #undef SYNC
 #undef NEXT
+#undef DISPATCH
 #undef FLAGS
 #undef NEAR
 #undef COUNT
