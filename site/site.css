@@ -89,6 +89,15 @@ figcaption { font-size: 15px; line-height: 24px; color: var(--soft); margin-top:
 .shots figure:first-child { grid-column: 1 / -1; }
 .shots img { width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
 
+.handheld { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 40px 64px; align-items: start; }
+.handheld ul { margin-top: 24px; }
+.handheld h3 { margin: 32px 0 12px; }
+.handheld ol { padding-left: 20px; display: grid; gap: 8px; }
+.photos { display: grid; grid-template-rows: auto auto 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.photos img { width: 100%; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.photos .wide { grid-column: 1 / -1; border-radius: 12px; }
+.photos .tall { grid-row: span 2; }
+
 .steps { padding-left: 24px; display: grid; gap: 24px; }
 .steps li { padding-left: 8px; }
 .steps li::marker { font-weight: 500; font-size: 20px; }
@@ -137,7 +146,7 @@ footer p + p { margin-top: 12px; }
 	html { scroll-padding-top: 128px; }
 	.top .in { flex-wrap: wrap; }
 	.top nav { order: 3; width: 100%; justify-content: space-between; gap: 4px 12px; font-size: 15px; }
-	.hero .main, .split { grid-template-columns: minmax(0, 1fr); }
+	.hero .main, .split, .handheld { grid-template-columns: minmax(0, 1fr); }
 	.fix { grid-template-columns: minmax(0, 1fr) 200px; }
 	.fix h3 { grid-column: 1 / -1; }
 	.tools { position: static; }
