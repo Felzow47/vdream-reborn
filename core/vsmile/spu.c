@@ -7,6 +7,17 @@
 
 static SPU_t this;
 
+/* A game often cuts a voice while it is far from silence: most clips are padded with zeros, which slowly push the ADPCM
+ * decoder to one side. What the voice was playing then fades out in a few milliseconds instead of clicking.
+ * It is only a matter of output, so it is not part of the saved states. */
+static struct
+{
+	uint16_t cut;		/* channels stopped since the last sample */
+	int32_t last[16][2]; /* what each channel played last */
+	float tail[2];
+} s_fade;
+#define FADE_KEEP 0.996f /* 5 ms */
+
 static const float rateCutoff = OUTPUT_FREQUENCY;
 
 static const int8_t adpcmStepShift[] = {-1, -1, -1, -1, 2, 4, 6, 8};
@@ -72,9 +83,15 @@ static const int32_t envelopeFrameCounts[] = {4 * 4,	8 * 4,	  16 * 4,	32 * 4,	  
 bool SPU_Init()
 {
 	memset(&this, 0, sizeof(SPU_t));
+	memset(&s_fade, 0, sizeof(s_fade));
 	this.sampleTimer = 0;
 	for (int32_t i = 0; i < 16; i++)
+	{
 		this.channels[i].timer = Alarm_Init(0, (AlarmFunc_t)SPU_TriggerChannelIRQ, i);
+		/* Silence, as in SPU_StopChannel: the first sound of each voice clicked too. */
+		this.channels[i].waveData	  = 0x8000;
+		this.channels[i].prevWaveData = 0x8000;
+	}
 	this.beatTimer = Alarm_Init(384, (AlarmFunc_t)SPU_TriggerBeatIRQ, 0);
 	Alarm_Reset(this.beatTimer);
 	this.enabledChannels = 0xffff;
@@ -103,6 +120,7 @@ void SPU_SaveState(SaveStateWriter write)
 
 bool SPU_LoadState(SaveStateReader read)
 {
+	memset(&s_fade, 0, sizeof(s_fade));
 	Alarm_t* beatTimer = this.beatTimer;
 	Alarm_t* timer[16];
 	for (int32_t i = 0; i < 16; i++)
@@ -175,6 +193,16 @@ static float SPU_SoftClip(float x)
 	return (x < 0.0f ? -a : a);
 }
 
+static void SPU_FadeOut(int32_t ch)
+{
+	s_fade.cut &= ~(1 << ch);
+	for (int32_t side = 0; side < 2; side++)
+	{
+		s_fade.tail[side] += s_fade.last[ch][side] / 16.0f;
+		s_fade.last[ch][side] = 0;
+	}
+}
+
 /* Produces one output sample; the channel alarms advance by one sample period. */
 void SPU_MixSample(void)
 {
@@ -191,15 +219,29 @@ void SPU_MixSample(void)
 	int32_t left, right;
 	for (int32_t i = 0; i < 16; i++)
 	{
+		if (s_fade.cut & (1 << i))
+			SPU_FadeOut(i);
 		if (this.chanEnable & (1 << i))
 		{
 			SPU_TickChannel(i, &left, &right);
 			if (this.enabledChannels & (1 << i))
 			{
+				if ((s_fade.cut & (1 << i)) && !left && !right) /* it reached its end just now */
+					SPU_FadeOut(i);
+				s_fade.last[i][0] = left;
+				s_fade.last[i][1] = right;
 				leftSample += left / 16.0f;
 				rightSample += right / 16.0f;
 			}
 		}
+	}
+	leftSample += s_fade.tail[0];
+	rightSample += s_fade.tail[1];
+	for (int32_t side = 0; side < 2; side++)
+	{
+		s_fade.tail[side] *= FADE_KEEP;
+		if (s_fade.tail[side] < 0.01f && s_fade.tail[side] > -0.01f)
+			s_fade.tail[side] = 0;
 	}
 	leftSample *= (1.0f / 32.0f);
 	rightSample *= (1.0f / 32.0f);
@@ -645,12 +687,19 @@ void SPU_StartChannel(uint8_t ch)
 		channel->adpcm36Prev[0]	   = 0;
 		channel->adpcm36Prev[1]	   = 0;
 	}
+	/* Programs clear these registers before a sound: 0 has to be silence here too, not the lowest sample. */
+	/* An ADPCM voice always starts from silence, whatever they leave there. */
+	if (!channel->waveData || (channel->mode.pcmMode & 2))
+		channel->waveData = 0x8000;
+	if (!channel->prevWaveData || (channel->mode.pcmMode & 2))
+		channel->prevWaveData = 0x8000;
 	channel->isPlaying = true;
 }
 
 void SPU_StopChannel(uint8_t ch)
 {
 	Channel_t* channel = &this.channels[ch];
+	s_fade.cut |= (1 << ch);
 	this.chanEnable &= ~(1 << ch);
 	this.envRampDown &= ~(1 << ch);
 	this.chanStop |= (1 << ch);
