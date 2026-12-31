@@ -20,8 +20,8 @@ void Settings_UsualKeys(bool baby)
 {
 	static const uint16_t usual[2][KEY_FUNCTIONS] = {{
 		[INPUT_UP] = KEY_UP,			 [INPUT_DOWN] = KEY_DOWN,		 [INPUT_LEFT] = KEY_LEFT,
-		[INPUT_RIGHT] = KEY_RIGHT,		 [INPUT_RED] = KEY_SPACE,		 [INPUT_YELLOW] = KEY_LEFTCTRL,
-		[INPUT_BLUE] = KEY_LEFTSHIFT,	 [INPUT_GREEN] = KEY_LEFTALT,	 [INPUT_ENTER] = KEY_ENTER,
+		[INPUT_RIGHT] = KEY_RIGHT,		 [INPUT_RED] = KEY_ENTER,		 [INPUT_YELLOW] = KEY_LEFTCTRL,
+		[INPUT_BLUE] = KEY_LEFTSHIFT,	 [INPUT_GREEN] = KEY_LEFTALT,	 [INPUT_ENTER] = KEY_SPACE,
 		[INPUT_HELP] = KEY_E,			 [INPUT_EXIT] = KEY_RIGHTCTRL,	 [INPUT_ABC] = KEY_T}, {
 		[INPUT_BABY_RED] = KEY_SPACE,	 [INPUT_BABY_YELLOW] = KEY_LEFTCTRL, [INPUT_BABY_BLUE] = KEY_LEFTSHIFT,
 		[INPUT_BABY_GREEN] = KEY_LEFTALT, [INPUT_BABY_ORANGE] = KEY_T,	 [INPUT_BABY_CLOUD] = KEY_E,
@@ -71,6 +71,8 @@ void Settings_Load(void)
 			g_set.leave = Between(n, LEAVE_COUNT);
 		else if (!strcmp(line, "preview"))
 			g_set.preview = n;
+		else if (!strcmp(line, "okona"))
+			g_set.okOnA = n;
 		else if (!strcmp(line, "progress"))
 			g_set.ownProgress = n;
 		else if (!strcmp(line, "bios"))
@@ -86,6 +88,13 @@ void Settings_Load(void)
 	}
 	if (f)
 		fclose(f);
+	/* Keys kept from when OK was on START and red on A follow the change, once. */
+	if (!g_set.okOnA && g_set.keys[0][INPUT_RED] == KEY_SPACE && g_set.keys[0][INPUT_ENTER] == KEY_ENTER)
+	{
+		g_set.keys[0][INPUT_RED]   = KEY_ENTER;
+		g_set.keys[0][INPUT_ENTER] = KEY_SPACE;
+	}
+	g_set.okOnA = true;
 }
 
 void Settings_Save(void)
@@ -97,8 +106,8 @@ void Settings_Save(void)
 		return;
 	fprintf(f, "sound=%d\nvolume=%d\nregion=%d\nenglish=%d\nintro=%d\ncounter=%d\ngame=%s\n", g_set.sound, g_set.volume, g_set.region,
 			g_set.english, g_set.intro, g_set.counter, g_set.lastGame);
-	fprintf(f, "consoles=%d\npreview=%d\nleave=%d\nprogress=%d\n", g_set.consoles, g_set.preview, g_set.leave,
-			g_set.ownProgress);
+	fprintf(f, "consoles=%d\npreview=%d\nleave=%d\nprogress=%d\nokona=%d\n", g_set.consoles, g_set.preview, g_set.leave,
+			g_set.ownProgress, g_set.okOnA);
 	fprintf(f, "bios=%s\nbiosbaby=%s\n", g_set.bios[0], g_set.bios[1]);
 	for (int i = 0; i < KEY_FUNCTIONS; i++)
 		fprintf(f, "key%d=%d\n", i, g_set.keys[0][i]);

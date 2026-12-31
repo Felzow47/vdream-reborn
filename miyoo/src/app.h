@@ -56,6 +56,7 @@ typedef struct Settings
 {
 	int sound, volume, region, consoles, leave;
 	bool english, intro, counter, preview; /* preview: a picture of the chosen game beside the list */
+	bool okOnA;		  /* the usual keys have OK on A and red on START */
 	bool ownProgress; /* the games' own progress has its place in parties: SLOT_OFF */
 	uint16_t keys[2][KEY_FUNCTIONS]; /* for the V.Smile and the Baby */
 	char lastGame[512];

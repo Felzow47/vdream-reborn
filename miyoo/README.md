@@ -39,8 +39,8 @@ Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les j
 | V.Smile | Miyoo Mini | V.Smile Baby | Miyoo Mini |
 |---|---|---|---|
 | Stick | Croix | Rouge, jaune, bleu, vert | A, B, X, Y |
-| Rouge, jaune, bleu, vert | A, B, X, Y | Orange | R1 |
-| OK | Start | Nuage | L1 |
+| Rouge, jaune, bleu, vert | Start, B, X, Y | Orange | R1 |
+| OK | A | Nuage | L1 |
 | Aide | L1 | Balle | Start |
 | ABC | R1 | Quitter | Select |
 | Quitter | Select | Modes 1, 2, 3 | Gauche, haut, droite |
