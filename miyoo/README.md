@@ -45,7 +45,7 @@ Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les j
 
 Les boutons de chaque console se changent dans les réglages, avec l'image de la vraie manette. On y règle aussi le volume, le son, le BIOS, la langue de la V.Smile (celle du BIOS), l'intro VTech, le compteur FPS et la langue de l'app (français ou anglais).
 
-*Cars* tourne entre 52 et 54 images par seconde sur la console, à un peu moins de 90 % de la vitesse normale. Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient plus grave, et *Doux* a moins d'aigus que *Juste*.
+Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient plus grave, et *Doux* a moins d'aigus que *Juste*.
 
 ## Fichiers de l'app
 
@@ -57,4 +57,4 @@ Les boutons de chaque console se changent dans les réglages, avec l'image de la
 - `src/play.c` : le jeu. L'émulation occupe un cœur du processeur, le dessin de l'image et le son occupent l'autre.
 - `src/sound.c`, `src/screen.c`, `src/input.c` : `/dev/dsp`, `/dev/fb0`, `/dev/input`.
 - `src/menu.c`, `src/draw.c` : l'interface. Ses lettres et ses images sont dans `interface.bin`, fait par `tools/make_assets.py`.
-- Le cœur V.Smile est celui de la version PC, avec `VSmile_SetSlices` en plus : l'interpréteur avance par petits paquets et saute les boucles d'attente.
+- Le cœur V.Smile est celui de la version PC, avec `VSmile_SetSlices` en plus : l'interpréteur avance par petits paquets, saute les boucles d'attente et exécute le reste dans une boucle rapide (`core/vsmile/cpu_run.h`).

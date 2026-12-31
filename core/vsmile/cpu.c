@@ -9,6 +9,9 @@ static CPU_t this;
 
 #define IDLE_MAX 1024
 #define IDLE_WRITES 96
+#ifndef IDLE_WAIT
+#define IDLE_WAIT 2000 /* cycles without looking, after some that were no idle loop */
+#endif
 
 static struct
 {
@@ -18,6 +21,7 @@ static struct
 	uint32_t length; /* instructions in the loop */
 	uint32_t pos;	 /* how many of them the current turn has done */
 	uint32_t writes; /* RAM words changed since the start, with what they held before */
+	int32_t wait;	 /* cycles to go before looking for a loop again */
 	uint8_t cycles[IDLE_MAX];
 	struct
 	{
@@ -70,9 +74,15 @@ static Func_t CPU_OperandFunctionsEx[] = {
 	CPU_AddrExRb,  CPU_AddrExImm16, CPU_AddrExImm16Addr, CPU_AddrExImm16AddrReverse,
 	CPU_AddrExASR, CPU_AddrExASR,	CPU_AddrExASR,		 CPU_AddrExASR};
 
+static uint8_t CPU_KindOf(uint32_t high);
+static int32_t CPU_RunPlain(int32_t budget);
+static uint8_t s_kind[0x2000];
+
 bool CPU_Init()
 {
 	memset(&this, 0, sizeof(CPU_t));
+	for (uint32_t i = 0; i < 0x2000; i++)
+		s_kind[i] = CPU_KindOf(i);
 	return (true);
 }
 
@@ -330,6 +340,7 @@ static inline bool CPU_IrqQuiet(void)
 void CPU_LeaveIdle(void)
 {
 	bool irqPending = this.irqPending;
+	int32_t cycles	= 0;
 
 	s_idle.recording = false;
 	if (!s_idle.active)
@@ -337,7 +348,9 @@ void CPU_LeaveIdle(void)
 	s_idle.active	= false;
 	this.irqPending = false;
 	for (uint32_t i = 0; i < s_idle.pos; i++)
-		CPU_Tick();
+		cycles += s_idle.cycles[i];
+	while (cycles > 0)
+		cycles -= CPU_RunPlain(cycles);
 	this.irqPending = irqPending;
 	s_jumped		= false;
 }
@@ -384,6 +397,79 @@ static void CPU_WatchLoop(void)
 	g_busLineRead	 = false;
 }
 
+/* ---- the fast loop: see cpu_run.h ---- */
+#define KINDS_OF(X, op)                                                                                               \
+	X(op##_BP) X(op##_IMM6) X(op##_AT) X(op##_ATDEC) X(op##_ATINC) X(op##_INCAT) X(op##_DS) X(op##_REG) X(op##_IMM16)  \
+		X(op##_AT16) X(op##_AT6) X(op##_ASR) X(op##_SHIFT)
+#define CPU_KINDS(X)                                                                                                  \
+	X(SLOW)                                                                                                            \
+	KINDS_OF(X, ADD)                                                                                                   \
+	KINDS_OF(X, ADC)                                                                                                   \
+	KINDS_OF(X, SUB)                                                                                                   \
+	KINDS_OF(X, SBC)                                                                                                   \
+	KINDS_OF(X, CMP)                                                                                                   \
+	KINDS_OF(X, NEG)                                                                                                   \
+	KINDS_OF(X, XOR)                                                                                                   \
+	KINDS_OF(X, LD)                                                                                                    \
+	KINDS_OF(X, OR)                                                                                                    \
+	KINDS_OF(X, AND)                                                                                                   \
+	KINDS_OF(X, TST)                                                                                                   \
+	X(STR_BP) X(STR_AT) X(STR_ATDEC) X(STR_ATINC) X(STR_INCAT) X(STR_AT16) X(STR_AT6)                                  \
+	X(JCC_F) X(JCS_F) X(JSC_F) X(JSS_F) X(JNE_F) X(JE_F) X(JPL_F) X(JMI_F) X(JBE_F) X(JA_F) X(JLE_F) X(JG_F) X(JVC_F)  \
+	X(JVS_F) X(JMP_F) X(JCC_B) X(JCS_B) X(JSC_B) X(JSS_B) X(JNE_B) X(JE_B) X(JPL_B) X(JMI_B) X(JBE_B) X(JA_B)          \
+	X(JLE_B) X(JG_B) X(JVC_B) X(JVS_B) X(JMP_B) X(POP) X(PSH) X(CALL) X(GOTO) X(MULU) X(MULS)
+
+#define NUMBER(name) KIND_##name,
+enum
+{
+	CPU_KINDS(NUMBER) KIND_COUNT
+};
+#undef NUMBER
+
+static uint8_t s_kind[0x2000]; /* for the 13 high bits of an instruction */
+
+static uint8_t CPU_KindOf(uint32_t high)
+{
+	/* From op0 to the first of its KINDS_OF, and from op1 and opN to the place in it. */
+	static const uint8_t first[16] = {KIND_ADD_BP, KIND_ADC_BP, KIND_SUB_BP, KIND_SBC_BP, KIND_CMP_BP, 0,
+									  KIND_NEG_BP, 0,			KIND_XOR_BP, KIND_LD_BP,  KIND_OR_BP,  KIND_AND_BP,
+									  KIND_TST_BP};
+	static const uint8_t place[8][8] = {
+		{0, 0, 0, 0, 0, 0, 0, 0},	  {1, 1, 1, 1, 1, 1, 1, 1}, {99, 99, 99, 99, 99, 99, 99, 99}, {2, 3, 4, 5, 6, 6, 6, 6},
+		{7, 8, 9, 99, 11, 11, 11, 11}, {12, 12, 12, 12, 12, 12, 12, 12}, {99, 99, 99, 99, 99, 99, 99, 99},
+		{10, 10, 10, 10, 10, 10, 10, 10}};
+	uint32_t op0 = high >> 9, opA = high >> 6 & 7, op1 = high >> 3 & 7, opN = high & 7;
+	uint32_t at = place[op1][opN];
+
+	if (op0 == 15)
+		return (op1 == 0 ? KIND_MULU : op1 == 1 ? KIND_CALL : op1 == 4 ? KIND_MULS : KIND_SLOW);
+	if (op1 == 2)
+		return (op0 == 9 ? KIND_POP : op0 == 13 ? KIND_PSH : KIND_SLOW);
+	if (opA == 7 && op1 < 2)
+		return ((uint8_t)((op1 ? KIND_JCC_B : KIND_JCC_F) + op0));
+	if (high == 0x9f0f >> 3)
+		return (KIND_GOTO);
+	if (op0 == 13 && op1 == 4 && opN == 3) /* the same store, only written the other way round */
+		at = 9;
+	if (opA >= 6 || at == 99)
+		return (KIND_SLOW);
+	if (op0 == 13)
+	{
+		static const uint8_t stores[] = {KIND_STR_BP,	 KIND_SLOW, KIND_STR_AT,   KIND_STR_ATDEC, KIND_STR_ATINC, KIND_STR_INCAT,
+										 KIND_SLOW,		 KIND_SLOW, KIND_SLOW,	   KIND_STR_AT16,  KIND_STR_AT6,   KIND_SLOW,
+										 KIND_SLOW};
+		return (stores[at]);
+	}
+	return (first[op0] ? (uint8_t)(first[op0] + at) : KIND_SLOW);
+}
+
+#define RUN_NAME CPU_RunWatched
+#define WATCH 1
+#include "cpu_run.h"
+#define RUN_NAME CPU_RunPlain
+#define WATCH 0
+#include "cpu_run.h"
+
 int32_t CPU_RunSlice(int32_t budget)
 {
 	int32_t total = 0;
@@ -406,20 +492,20 @@ int32_t CPU_RunSlice(int32_t budget)
 			s_idle.pos = pos;
 			break;
 		}
-		cycles = CPU_Tick();
-		total += cycles;
-		if (s_idle.recording)
+		if (!CPU_IrqQuiet())
 		{
-			if (g_busTouched || s_idle.length == IDLE_MAX)
-				s_idle.recording = false;
-			else
-				s_idle.cycles[s_idle.length++] = (uint8_t)cycles;
+			total += CPU_Tick(); /* takes the interrupt */
+			s_idle.recording = s_jumped = false;
 		}
-		if (s_jumped)
+		else if (s_idle.wait > 0)
 		{
-			s_jumped = false;
-			CPU_WatchLoop();
+			cycles = budget - total;
+			cycles = CPU_RunPlain(cycles < s_idle.wait ? cycles : s_idle.wait);
+			s_idle.wait -= cycles;
+			total += cycles;
 		}
+		else
+			total += CPU_RunWatched(budget - total);
 	}
 	return (total);
 }
