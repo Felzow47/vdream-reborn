@@ -817,6 +817,10 @@ int Menu_List(void)
 			top = chosen - ROWS + 1;
 		List(chosen, top);
 		Screen_Show(&s_ui);
+		if (s_rowCount)
+			Play_Prepare(g_games + s_rows[chosen]);
+		else
+			Play_StopPreparing();
 		switch (Input_WaitUi())
 		{
 			case UI_UP:
@@ -846,6 +850,7 @@ int Menu_List(void)
 					return s_rows[chosen];
 				break;
 			case UI_MENU:
+				Play_StopPreparing();
 				switch (Ask(T("Menu", "Menu"), NULL,
 							(const char* const[]){T("Réglages", "Settings"), T("Quitter VDream", "Quit VDream")}, 2, 0))
 				{
@@ -1162,18 +1167,22 @@ static int SlotScreen(const Game* game, bool saving)
 	}
 }
 
-bool Menu_AskResume(const Game* game, bool* restart)
+MenuStart Menu_AskStart(const Game* game)
 {
-	int answer = AskMore(game->name, NULL,
-						 (const char* const[]){T("Reprendre la partie", "Resume the game"),
-											   T("Démarrer normalement", "Start normally")},
-						 (const char* const[]){T("Exactement où tu t'es arrêté", "Exactly where you left off"),
-											   game->baby ? T("Le jeu repart du début", "The game starts over")
-														  : T("Avec la sauvegarde du jeu", "With the game's own save")},
-						 2, 0, NULL, NULL);
+	static int s_last; /* the way of the last time, for a game that is not in progress */
+	const char* const names[]	= {T("Reprendre la partie", "Resume the game"), T("Démarrer normalement", "Start normally"),
+								   T("Démarrage rapide", "Quick start")};
+	const char* const details[] = {T("Exactement où tu t'es arrêté", "Exactly where you left off"),
+								   T("Avec les intros", "With the intros"),
+								   T("Directement au menu du jeu", "Straight to the game's menu")};
+	int first  = game->started ? 0 : 1;
+	int answer = AskMore(game->name, NULL, names + first, details + first, 3 - first, game->started ? 0 : s_last, NULL, NULL);
 
-	*restart = answer == 1;
-	return answer >= 0;
+	if (answer < 0)
+		return START_BACK;
+	if (!game->started)
+		s_last = answer;
+	return START_RESUME + first + answer;
 }
 
 bool Menu_AskNew(const char* title, const char* text)

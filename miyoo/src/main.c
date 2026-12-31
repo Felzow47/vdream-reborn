@@ -70,21 +70,24 @@ int main(int argc, char** argv)
 	while (!g_leave && (picked = Menu_List()) >= 0)
 	{
 		Game* game = g_games + picked;
-		int from	 = SLOT_AUTO;
-		bool restart = !game->started;
+		int from		= SLOT_AUTO;
+		MenuStart start = Menu_AskStart(game);
+		bool restart	= start != START_RESUME;
 		const char* error;
 
-		if ((game->started && !Menu_AskResume(game, &restart)) || g_leave)
+		if (start == START_BACK || g_leave)
 			continue;
 		if (restart)
 			from = !game->baby && Games_HasSlot(game, SLOT_OFF) ? SLOT_OFF : SLOT_NONE;
 		snprintf(g_set.lastGame, sizeof(g_set.lastGame), "%s", game->file);
 		Settings_Save();
-		Menu_Wait(T("Chargement...", "Loading..."));
-		error = Play_Game(game, from, restart);
+		if (start != START_QUICK || !Play_IsPrepared(game)) /* else nothing to wait for */
+			Menu_Wait(T("Chargement...", "Loading..."));
+		error = Play_Game(game, from, restart, start == START_QUICK);
 		if (error && !g_leave)
 			Menu_Message(game->name, error);
 	}
+	Play_StopPreparing();
 	Settings_Save();
 	Sound_Stop();
 	Screen_Close();

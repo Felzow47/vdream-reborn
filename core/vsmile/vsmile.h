@@ -88,7 +88,7 @@ void VSmile_SetSlices(bool enable);
 /* Presses OFF, waits for the game to have put its progress away and turns the console on again. The work RAM stays
  * powered, so a game that keeps one finds its progress there. False if the game does not know the button: it then
  * starts again like after VSmile_Reset. */
-bool VSmile_PowerCycle(void);
+bool VSmile_PowerCycle(const volatile bool* stop); /* stop: gives up when it becomes true; NULL for never */
 /* Stops the machine after an unrecoverable emulated-program error (bad
  * opcode, ...) instead of taking the whole process down. Reset clears it. */
 void VSmile_Fault(const char* reason);

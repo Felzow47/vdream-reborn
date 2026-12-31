@@ -174,12 +174,12 @@ void VSmile_RunFrame()
 	this.step = false;
 }
 
-bool VSmile_PowerCycle(void)
+bool VSmile_PowerCycle(const volatile bool* stop)
 {
 	bool asleep = false;
 
 	Misc_TakeSleep();
-	for (int32_t i = 0; i < OFF_FRAMES && !asleep && !this.isHalted; i++)
+	for (int32_t i = 0; i < OFF_FRAMES && !asleep && !this.isHalted && !(stop && *stop); i++)
 	{
 		GPIO_HoldOff(i < OFF_HELD);
 		VSmile_RunFrame();

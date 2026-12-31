@@ -172,6 +172,7 @@ typedef struct Game
 #define SLOT_AUTO 0 /* the paused game; 1 to SLOT_COUNT are the person's */
 #define SLOT_COUNT 4
 #define SLOT_OFF 5 /* a V.Smile game's own progress: the console's memory when the game was last left, paused or not */
+#define SLOT_MENU 6 /* the game's menu, ready for a quick start */
 #define SLOT_NONE -1
 
 extern Game* g_games;
@@ -198,9 +199,14 @@ void Games_NextBios(bool baby, int by); /* chooses the next one in the folder; n
 
 /* ---- play.c ---- */
 bool Play_Init(void);
+/* The list tells which game is chosen, and it gets ready in the background, on its menu. It must be stopped before the
+ * settings or the saved games change. */
+void Play_Prepare(Game* game);
+void Play_StopPreparing(void);
+bool Play_IsPrepared(const Game* game);
 /* Runs a game until the person leaves it: from a saved one or not (SLOT_NONE), where it was or by turning the console off
- * and on. Returns what went wrong, NULL if nothing did. */
-const char* Play_Game(Game* game, int from, bool restart);
+ * and on, and then from the start or from the game's menu (quick). Returns what went wrong, NULL if nothing did. */
+const char* Play_Game(Game* game, int from, bool restart, bool quick);
 
 /* ---- menu.c ---- */
 typedef enum MenuChoice
@@ -212,7 +218,14 @@ typedef enum MenuChoice
 } MenuChoice;
 
 int Menu_List(void);								 /* the game to play, -1 to leave the app */
-bool Menu_AskResume(const Game* game, bool* restart); /* false: back to the list */
+typedef enum MenuStart
+{
+	START_BACK, /* to the list */
+	START_RESUME,
+	START_NORMAL,
+	START_QUICK /* from the game's menu, without what comes before it */
+} MenuStart;
+MenuStart Menu_AskStart(const Game* game);
 bool Menu_AskNew(const char* title, const char* text); /* the saved game cannot be used: start a new one? */
 MenuChoice Menu_Pause(Game* game, const uint32_t* picture); /* over the picture of a stopped game */
 void Menu_Message(const char* title, const char* text);

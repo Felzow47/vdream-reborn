@@ -27,6 +27,7 @@ Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les j
 ## Utiliser
 
 - **Liste des jeux** : haut et bas pour choisir, gauche et droite pour changer de page, A pour jouer. Un point jaune signale une partie en cours.
+- **Lancer un jeu** : *Reprendre la partie* si une partie est en cours, *Démarrer normalement* avec les intros, ou *Démarrage rapide* pour arriver directement au menu du jeu.
 - **L et R** : tous les jeux, ceux de la V.Smile ou ceux de la V.Smile Baby.
 - **X** : la liste seule, avec le logo de la console, ou la liste avec un aperçu du jeu choisi.
 - **MENU pendant un jeu** : reprendre, sauvegarder et charger (4 emplacements par jeu), réglages, redémarrer la console, quitter le jeu.
@@ -51,7 +52,7 @@ Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient p
 ## Fichiers de l'app
 
 - `parties` : les sauvegardes des jeux V.Smile (`-5`), les parties en cours (`-0`) et les emplacements (`-1` à `-4`).
-- `reglages.txt` : les réglages. `log.txt` : la vitesse du dernier jeu, toutes les 10 secondes.
+- `demarrage.txt` et les fichiers `-6` de `parties` : ce qui permet le démarrage rapide, refait tout seul au besoin. `reglages.txt` : les réglages. `log.txt` : la vitesse du dernier jeu, toutes les 10 secondes.
 
 ## Fonctionnement
 
