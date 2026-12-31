@@ -10,7 +10,7 @@
 
 - Les jeux V.Smile et V.Smile Baby demandent environ 20 % de calcul en moins au processeur, pour la même image.
 
-- Nouvelle app pour la console portable Miyoo Mini, avec son système d'origine : liste des jeux, menu en jeu, sauvegardes et réglages. Elle se trouve dans le dossier `miyoo` du dépôt.
+- Nouvelle app pour la console portable *Miyoo Mini*, pour les jeux V.Smile et V.Smile Baby : démarrage rapide sans les intros, 4 emplacements de sauvegarde par jeu, sauvegardes d'origine des jeux V.Smile et boutons configurables.
 
 **Problèmes connus :**
 
@@ -19,6 +19,8 @@
 - La version allemande du *Clavier Tip Tap* (*Schreibspass*) n'a pas pu être essayée.
 
 - Les jeux *V.Motion* se jouent au stick et aux boutons : les mouvements de la manette ne sont pas encore pris en charge.
+
+- Sur la *Miyoo Mini*, les jeux à accessoire ne sont pas jouables. L'app a été essayée seulement sur le modèle MY283, avec son système d'origine.
 
 ## 3.2.0
 

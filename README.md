@@ -11,6 +11,8 @@ compris sur un PC modeste. L'interface est en **français, anglais et espagnol**
 Il n'est pas fait pour un jeu en particulier : Disney, Shrek, Bratz, Spider-Man, Scooby-Doo, Dora, Bob
 l'éponge… Les jeux testés sur chaque console sont comptés dans [État](#état).
 
+Une app existe aussi pour la console portable [**Miyoo Mini**](#miyoo-mini).
+
 **VDream Reborn est un fork de [V.Dream](https://github.com/fodsoft/vdream)**, créé par FODSOFT (Néo
 Foderé de Frutos). À la base, je voulais proposer ces corrections en pull request, mais elles sont
 désactivées sur le dépôt d'origine : le fork vit donc sa propre vie.
@@ -35,6 +37,7 @@ désactivées sur le dépôt d'origine : le fork vit donc sa propre vie.
 - [État](#état)
 - [Limites connues](#limites-connues)
 - [Utilisation](#utilisation)
+- [Miyoo Mini](#miyoo-mini)
 - [Compilation](#compilation)
 - [Structure du projet](#structure-du-projet)
 - [Licence et crédits](#licence-et-crédits)
@@ -163,6 +166,8 @@ son et les plantages. **Ils ne disent pas qu'un jeu se termine.**
 - **Boutons Aide et Menu de la V.Flash** : ils se règlent, mais n'ont encore aucun effet dans les jeux.
 - **V.Flash sur 2 cœurs** : *Bratz* et *Défis Sports* restent autour de 50 fps en jeu, et *Shrek* descend
   à 41 fps par moments.
+- **Miyoo Mini** : pas de V.Flash, et les jeux à accessoire (*Art Studio*, *Mes premiers clics*, *Clavier Tip Tap*) n'y
+  sont pas jouables.
 - **Jamais testé ici** : un vrai petit PC, Linux, Android et Windows ARM.
 
 ---
@@ -171,6 +176,7 @@ son et les plantages. **Ils ne disent pas qu'un jeu se termine.**
 
 1. Téléchargez la dernière version dans les [Releases](https://github.com/Felzow47/vdream-reborn/releases) :
    installeur ou version portable pour Windows, AppImage pour Linux. Puis lancez `vdream.exe`.
+   Pour la Miyoo Mini, suivez [ces étapes](#miyoo-mini).
 2. Dans *Paramètres › Général*, choisissez le dossier de jeux de chaque console et vos fichiers BIOS.
 3. Double-cliquez sur un jeu.
 
@@ -184,6 +190,29 @@ Les archives (`.zip`, `.7z`, `.rar`…) sont acceptées pour les trois consoles.
 
 **Portable ou installé** : si un fichier `portable.txt` se trouve à côté de `vdream.exe`, les réglages, les
 sauvegardes et les jeux décompressés restent dans ce dossier. Sinon, ils vont dans `%APPDATA%\VDream`.
+
+---
+
+## Miyoo Mini
+
+Vos jeux V.Smile et V.Smile Baby sur la console portable, avec son système d'origine.
+
+<p align="center">
+  <img src="assets/captures/miyoo_library_fr.png" height="165" alt="Liste des jeux">
+  <img src="assets/captures/miyoo_menu_fr.png" height="165" alt="Menu en jeu">
+  <img src="assets/captures/miyoo_controls_fr.png" height="165" alt="Boutons">
+  <img src="assets/captures/miyoo_photo_fr.jpg" height="165" alt="VDream Reborn sur une Miyoo Mini">
+</p>
+
+**Installation :**
+
+1. Téléchargez `vdream-…-miyoo-mini.zip` dans les [Releases](https://github.com/Felzow47/vdream-reborn/releases), et
+   copiez son dossier `App` à la racine de la carte SD.
+2. Mettez vos jeux (`.bin`, non compressés) dans `App/VDream/roms` et vos BIOS dans `App/VDream/bios`.
+3. Lancez **VDream Reborn** dans la liste des apps.
+
+Essayée sur une Miyoo Mini MY283, où *Cars* tourne à 60 images par seconde. Les autres modèles et les autres systèmes
+n'ont pas été essayés. Commandes et compilation : [miyoo/README.md](miyoo/README.md).
 
 ---
 
@@ -219,6 +248,7 @@ texte de la page vient de [CHANGELOG.md](CHANGELOG.md).
 ```
 core/        # vdcore : émulation des trois consoles, son, rendu, sauvegardes d'état
 gui/         # interface Qt : bibliothèque, réglages, jaquettes, traductions
+miyoo/       # app V.Smile et V.Smile Baby pour la Miyoo Mini
 debugger/    # débogueur : registres, mémoire, sprites, modèles 3D
 updater/     # recherche et installation des mises à jour
 installer/   # installeurs Windows et Linux

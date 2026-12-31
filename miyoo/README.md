@@ -4,20 +4,9 @@ Une app V.Smile et V.Smile Baby pour la Miyoo Mini, sur le système d'origine, s
 
 > **Aucun jeu ni BIOS n'est fourni.** Il faut utiliser vos propres copies.
 
-## Compiler
-
-Il faut Python et un terminal `sh` (Git Bash sous Windows) :
-
-```sh
-pip install ziglang
-sh miyoo/build.sh
-```
-
-Si la commande `python3` n'existe pas : `PYTHON=python sh miyoo/build.sh`.
-
 ## Installer
 
-1. Copier le dossier `miyoo/build-miyoo/App` à la racine de la carte SD.
+1. Copier le dossier `App` à la racine de la carte SD. Il est dans le fichier `miyoo-mini.zip` des [Releases](https://github.com/Felzow47/vdream-reborn/releases), ou dans `miyoo/build-miyoo` après une compilation.
 2. Mettre les jeux (`.bin`) dans `App/VDream/roms`, directement ou rangés dans des sous-dossiers.
 3. Mettre les BIOS V.Smile et V.Smile Baby dans `App/VDream/bios`. Leur nom n'a pas d'importance, ils sont reconnus à leur taille, et s'il y en a plusieurs, on choisit dans les réglages. Certains jeux plantent sans eux.
 4. Lancer « VDream Reborn » dans les apps de la console.
@@ -48,6 +37,17 @@ Pour mettre à jour l'app, copier le nouveau dossier par-dessus l'ancien : les j
 Les boutons de chaque console se changent dans les réglages, avec l'image de la vraie manette. On y règle aussi le volume, le son, le BIOS, la langue de la V.Smile (celle du BIOS), l'intro VTech, le compteur FPS et la langue de l'app (français ou anglais).
 
 Quand un jeu ralentit, le son *Juste* garde la bonne hauteur, *Simple* devient plus grave, et *Doux* a moins d'aigus que *Juste*.
+
+## Compiler soi-même
+
+Il faut Python et un terminal `sh` (Git Bash sous Windows) :
+
+```sh
+pip install ziglang
+sh miyoo/build.sh
+```
+
+Si la commande `python3` n'existe pas : `PYTHON=python sh miyoo/build.sh`.
 
 ## Fichiers de l'app
 
